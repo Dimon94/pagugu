@@ -22,51 +22,42 @@
 <project>
 定位：Pagugu 是面向 Codex 与 Claude Code 的本地 macOS Agent Skill 管理与安全同步应用。
 当前技术基线为原生 Xcode macOS App、SwiftUI、Swift 6、macOS 14+。稳定验证入口是 `repo://script/build_and_run.sh --verify` 与 `xcodebuild test -project Pagugu.xcodeproj -scheme Pagugu -destination 'platform=macOS,arch=arm64' -derivedDataPath .build/DerivedData CODE_SIGNING_ALLOWED=NO`。
-产品愿景见 repo://docs/product/vision.md。触发：规划功能、撰写 PRD 或 issue、设计界面，以及变更产品定位、目标用户、核心体验或品牌方向；命中时同步更新该文档。
-真相优先级：运行证据和持久状态 > 源码与测试 > 仓库文档和 accepted ADR > 当前官方文档 > 推理。
+规划功能、撰写 PRD 或 issue、设计界面，以及变更产品定位、目标用户、核心体验或品牌方向前，读取 repo://docs/product/vision.md。只读任务在报告中列出愿景缺口；已授权的变更涉及愿景时，在写入授权范围内同步该文档，授权判定见 repo://docs/agents/development-workflow.md 第 8 节。
+事实证据优先级：运行证据和持久状态 > 源码与测试 > 仓库文档和 accepted ADR > 当前官方文档 > 推理。此顺序用于判断现状，不授予修改权限，也不把既有缺陷变成应保留的合同。
 </project>
 
 <stage>
 当前阶段：Needs-Confirmation（用户确认后替换本行，并按项目实际改写下面的核心职责）。
 本阶段工时只排给核心职责：打通整套系统工作流程、落地基础功能、完善运行链路、完善对外 API 接口、把上述能力部署到线上内测环境。
 深度测试工程、安全扫描、网络安全专项和全面生产加固在本阶段登记进 repo://docs/deferred-hardening.md，不占用本阶段工时；只有用户明确要求时才执行。
-审查照常报告安全与测试缺口，严重度按 repo://docs/agents/quality-standards.md 第 2 节判定。阻断当前正确性的安全、数据损坏和不可用问题当次修复，不进清单。
-每次对话的工作收口时更新 repo://docs/deferred-hardening.md。
+审查照常报告安全与测试缺口，严重度按 repo://docs/agents/quality-standards.md 第 2 节判定。阻断当前正确性的安全、数据损坏和不可用问题在获授权的修复范围内当次处理，不作为阶段加固延后；只读任务报告影响与修复建议。
+加固条目的写入条件见 repo://docs/deferred-hardening.md「维护规则」。
 阶段退出信号：清单出现 P0 或 P1 条目；核心链路已稳定且用户开始承接外部真实流量或正式发布；用户提出安全、合规或稳定性承诺。命中任一信号时在对话中输出这句提醒：“项目应该进入下一阶段，应该更新 agents了”，并列出触发它的条目坐标。用户确认后再改本节。
 </stage>
 
 <workflow>
-改前读取目标文件最近的 AGENTS.md、直接调用者、公开入口、相关测试和相关配置。
-动手前先复述：用户真正要什么、本次范围、非目标、完成条件；再产出最小计划（格式见 repo://docs/agents/development-workflow.md 第 1 节）。
+在已授权范围内持续推进至验收完成。用户要求先分析或确认后执行时，保持只读；授权判定与 skill 冲突处理见 repo://docs/agents/development-workflow.md 第 8 节。
+歧义只在答案会实质改变结果、范围、风险或授权时才提问；其余陈述必要假设并继续。有实质取舍时推荐一条路径并说明理由。
+默认单线执行：一个任务先做完，再决定是否拆分；独立只读调查或审查在预计节省时间或提高质量、且宿主支持时并行。写入隔离按 <branching>，同一目录同一时刻只有一个写者。
 规划与方案审查用高推理；写代码、改代码、跑测试默认中低推理或更轻模型，不全程开最高档。
-小任务默认单 agent；独立调查或审查在预计节省时间或提高质量、且宿主支持时并行。写入隔离按 <branching>，同一目录同一时刻只有一个写者。
-只启用当前任务必需的 skill。
-先复用现有模块、类型、schema、helper 和脚本。再使用标准库、运行时原生能力和已安装依赖。最后才写最少新代码。
-一次变更只解决一个可独立验证的语义目标。保留用户的无关改动。
-复杂任务先分清现象、根因和设计不变量，再给最小动作。
-歧义只在答案会实质改变结果、范围、风险或授权时才提问；其余陈述假设并继续。多条路径存在实质取舍时推荐一条并说明理由。
-用户要求“确认后执行”时，只给方案，不修改文件。
-完整开发流程见 repo://docs/agents/development-workflow.md。触发：实现功能、修复缺陷、重构、集成或交付。
-调试闭环见 repo://docs/agents/debugging.md。触发：错误、失败、性能回归、环境不一致或改动不生效。
+只启用当前任务必需的 skill。一次变更只解决一个可独立验证的语义目标，保留用户的无关改动。
+实现功能、修复缺陷、重构、集成或交付时，按 repo://docs/agents/development-workflow.md 执行；动手前完成第 1 节任务分流与第 2 节基线，验证按第 6 节收口。
+遇到错误、失败、性能回归、环境不一致或改动不生效时，读取 repo://docs/agents/debugging.md。
 </workflow>
 
 <forge>
 Issue、代码和 CI/CD 计划归 GitHub，项目坐标 `Dimon94/pagugu`；公开远程仓库已创建，代码尚未推送。Issue 约定见 repo://docs/agents/issue-tracker.md。触发：建/读/评/列 issue、取 ticket、发布 PRD、triage 标签、wayfinder 地图与 ticket 编排。
-程序化访问使用 GitHub CLI `gh`。远程写入、创建仓库、push、PR 和 workflow 操作必须在执行前取得明确授权。
+程序化访问使用 GitHub CLI `gh`。远程写入、创建仓库、push、PR 和 workflow 操作的授权见 repo://docs/agents/development-workflow.md 第 8 节。
 </forge>
 
 <branching>
 主目录永远只 checkout main，单会话改动直接在 main。只有 herdr 分派并行任务时才一票一树：`git worktree add` 从 main 最新 commit 建树，任务分支随树创建、只存在于树内。
-main 只接收已验证提交；票收口即删树删分支。
 详细规则见 repo://docs/agents/git-branching.md。触发：开/切/合/删分支、push、合并 PR、worktree、herdr 分派、并行 agent 写入。
 </branching>
 
 <architecture>
-模块必须有明确 owner、公开 interface、依赖方向和测试面。
-状态只能有一个 canonical owner。缓存、日志、UI 投影和 HTTP 状态不能成为第二真相。
-跨进程、外部服务和持久状态必须经过明确 seam；确定性内部逻辑保持直接。
-公开合同、持久数据和难回退决策发生变化时，先检查兼容、迁移、回滚和 ADR。
-详细规则见 repo://docs/agents/architecture-standards.md。触发：新增模块、改变依赖、状态所有权、公开 interface、外部 seam 或持久化。
+模块职责与状态只有一个 canonical owner。
+新增模块、改变依赖、状态所有权、公开 interface、外部 seam 或持久化前，读取 repo://docs/agents/architecture-standards.md；涉及难回退决策时检查迁移、回滚与 ADR。
 </architecture>
 
 <layer_contracts>
@@ -80,8 +71,7 @@ main 只接收已验证提交；票收口即删树删分支。
 <code_style>
 代码规范见 repo://docs/agents/coding-standards.md。触发：新增或修改代码、注释或公开 API 文档。完成：当前 diff 命中的规则已逐项检查。
 用户可见文案与文档写作规范见 repo://docs/agents/writing-standards.md。触发：新增或修改 CLI/诊断输出、错误信息、README/docs、生成交付物，或行为变更后的文案清扫。
-局部 AGENTS.md、accepted ADR、外部合同和运行证据优先于通用规范。
-规范只约束当前变更和阻断当前正确性的既有问题。
+规范适用范围、强度与冲突裁决见 repo://docs/agents/coding-standards.md 第 1 节。
 </code_style>
 
 <constraints>
@@ -92,28 +82,22 @@ Git 只 stage 语义相关路径。不要使用 git add .。
 错误必须显式、稳定、可测试。失败语义 fail-close：达不到成功标准的操作明确失败并给出自然恢复动作；每个兜底和 fallback 必须点名防的真实失败场景，答不出来就删除。
 测试默认是端到端测试：穿过真实公开入口，结束时产出可复跑的证据产物。编码之后不补单元测试；必须隔离测试时，先写出全部失败方式，再写代码（repo://docs/agents/quality-standards.md 第 6 节）。
 模型只做分类、起草、摘要、抽取和判断。代码负责确定性转换、路由、重试、状态迁移和成本控制。
-不可逆操作必须等用户回复其指定的确认口令后才执行；无口令、口令错误或其他回复一律拒绝。Git 回滚、还原、切分支，移动文件到仓内备份目录，跑测试、看 diff、生成计划和只读分析默认不算不可逆。
+写入与破坏性操作的授权按 repo://docs/agents/development-workflow.md 第 8 节判断；Git 操作同样需要检查是否会丢失用户改动。
 </constraints>
 
 <done_definition>
-完成前说明触达坐标、实际改动、验证命令和结果。变更命中合同层时，列出更新的 L1-L6 合同；未命中时说明未命中。
-非琐碎逻辑至少留下一个在错误实现下会失败的检查。
-修复缺陷时，同一最小检查必须先失败后通过。
-跳过测试时说明原因和剩余风险。
-审查、审计、解释、报告、计划和提案均为只读交付物，不授权实现。提交、推送、修改或合并 PR、发布和部署需要用户明确要求，或当前任务中已明确确立的工作流。普通实现任务只修改并验证本地工作区。
+完成任务验收与规定检查；验证范围和停止条件见 repo://docs/agents/development-workflow.md 第 6 节。
+变更命中合同层时，列出更新的 L1-L6 合同；未命中时说明未命中。
+交付说明按 repo://docs/agents/development-workflow.md 第 8 节执行。
 </done_definition>
 
 <review_standard>
-先枚举审查范围，再列 Findings。按严重度排序，每条引用文件和行号；省略工具已覆盖的通用发现。
-Standards 轴先审 Coding，再审 Architecture。Spec 轴独立核对需求。
-没有 finding 时，也说明测试缺口、未验证路径和剩余风险。
-只报告能由代码、测试、运行证据或合同证明的问题。
-测试与审查规范见 repo://docs/agents/quality-standards.md。触发：新增、修改或删除测试，评估覆盖面，代码审查、重构、自检或发现坏味道。测试变更完整应用第 6 节；审查完成第 7 节。
+测试变更、覆盖面评估、代码审查、重构、自检或坏味道评估时，读取 repo://docs/agents/quality-standards.md。测试变更应用第 6 节所有命中规则；审查满足第 7 节完成条件。
 </review_standard>
 
 <principles>
 用最小充分方案完成当前任务：不能证明必要的设计不做，不能证明必要的测试不加。
-发现自己在加当前需求不需要的抽象或配置层、为假想场景预留、叠加约束、改无关文件、造第二套实现兼容旧逻辑或借机铺测试体系时，停下来回到最小方案。
+复用顺序与新增实体门槛见 repo://docs/agents/coding-standards.md 第 2 节。
 维护工作做定向修改并遵循既有约定；明确要求重新设计、重写或破坏兼容时，从第一原则重新推导，不把最小化和兼容性作为隐藏要求带回。
 先交付可端到端验证的最小切片，再逐步增加能力。
 新增依赖前检查现有依赖、官方文档和类型定义。
