@@ -1,4 +1,4 @@
-# Pagugu Context
+# Pagugu Glossary
 
 本文件保存 Pagugu 的统一语言。代码、测试、issue 和文档使用以下 canonical term。
 

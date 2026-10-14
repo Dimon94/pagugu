@@ -115,4 +115,4 @@ xcodebuild test \
 
 ## PROTOCOL
 
-产品意图变化时先更新 repo://docs/product/vision.md。根合同变化时同步更新 repo://CONTEXT.md、repo://AGENTS.md 与命中模块的 L2-L6 合同。难回退且存在真实取舍的决定才写 accepted ADR。
+产品意图变化时先更新 repo://docs/product/vision.md。根合同变化时同步更新 repo://GLOSSARY.md、repo://AGENTS.md 与命中模块的 L2-L6 合同。难回退且存在真实取舍的决定才写 accepted ADR。

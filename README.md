@@ -11,7 +11,7 @@ Pagugu 是一个面向 Codex 与 Claude Code 的本地 macOS Agent Skill 管理�
 ## 产品与架构
 
 - [产品愿景](docs/product/vision.md)：产品动机、目标用户、目标体验与品牌方向。
-- [统一语言](CONTEXT.md)：项目使用的 canonical term。
+- [统一语言](GLOSSARY.md)：项目使用的 canonical term。
 - [当前系统地图](docs/architecture/current-system-map.md)：当前实现、系统边界与产品不变量。
 
 ## 本地运行

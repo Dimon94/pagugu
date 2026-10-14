@@ -1,6 +1,6 @@
 # Domain Documentation
 
-本仓采用 single-context 布局：根目录 `CONTEXT.md` 保存统一语言，`docs/adr/` 保存系统级 ADR。
+本仓采用 single-context 布局：根目录 `GLOSSARY.md` 保存统一语言，`docs/adr/` 保存系统级 ADR。
 
 本文件说明开发任务如何使用领域文档。
 
@@ -8,7 +8,7 @@
 
 先读：
 
-- repo://CONTEXT.md。
+- repo://GLOSSARY.md。
 - 目标文件最近的 AGENTS.md。
 - 涉及当前区域的 accepted ADR。
 - repo://docs/architecture/current-system-map.md。
@@ -17,7 +17,7 @@
 
 ## 统一语言
 
-issue、测试名、类型名、状态名和文档使用 CONTEXT.md 的 canonical term。
+issue、测试名、类型名、状态名和文档使用 GLOSSARY.md 的 canonical term。
 
 出现新概念时先判断：
 
@@ -33,7 +33,7 @@ issue、测试名、类型名、状态名和文档使用 CONTEXT.md 的 canonica
 
 ## 文档边界
 
-- CONTEXT.md 负责统一语言。
+- GLOSSARY.md 负责统一语言。
 - System Map 负责当前模块、所有权和依赖。
 - ADR 负责难回退决定和取舍。
 - AGENTS.md 负责特定目录的修改规则和验证入口。

@@ -131,4 +131,4 @@ Pagugu 不替代 Codex、Claude Code 或 Git。它不遍历整个 Home，不托�
 
 变更产品定位、目标用户、用户问题、第一成功体验、核心能力、体验原则或品牌方向时，更新本文。
 
-若变更 canonical term，同步更新 repo://CONTEXT.md。若变更当前模块、状态所有权、依赖或运行边界，同步更新 repo://docs/architecture/current-system-map.md。难回退且存在真实取舍的决定写入 accepted ADR。
+若变更 canonical term，同步更新 repo://GLOSSARY.md。若变更当前模块、状态所有权、依赖或运行边界，同步更新 repo://docs/architecture/current-system-map.md。难回退且存在真实取舍的决定写入 accepted ADR。

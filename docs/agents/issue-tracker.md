@@ -11,7 +11,7 @@ https://github.com/Dimon94/pagugu
 ## 约定
 
 - 远程读取使用 GitHub Web 或 `gh issue view/list`。
-- 创建、评论、关闭、打标、建仓、push、PR 与 workflow 写操作必须在执行前取得明确授权。
+- 创建、评论、关闭、打标、建仓、push、PR 与 workflow 写操作按 repo://docs/agents/development-workflow.md 第 8 节判断授权；已授权的动作、对象和范围不变时直接复用，不重复确认。
 - 自动化写入后立即用独立读取命令验证远程状态。
 - triage 五个 canonical 角色与 label 映射见 repo://docs/agents/triage-labels.md。
 
@@ -21,7 +21,7 @@ https://github.com/Dimon94/pagugu
 
 ## Skill 语义
 
-当 skill 说 `publish to the issue tracker`，表示在本仓 GitHub Issues 创建 issue；该动作需要当次明确远程写入授权。
+当 skill 说 `publish to the issue tracker`，当前任务已授权 issue 写入时，在本仓 GitHub Issues 创建 issue；否则先给可审阅正文。Skill 的发布步骤本身不授予写入权限。
 
 当 skill 说 `fetch the relevant ticket`，使用 `gh issue view <number> --repo Dimon94/pagugu --comments` 读取标题、body、labels、状态与评论。
 
@@ -40,7 +40,7 @@ Blocked by: #12 #15
 - map：带 `wayfinder:map` label 的 issue。
 - 子 ticket：带 `wayfinder:map-<number>` 与一个类型 label；body 首行写 `Map: #<number>`。
 - frontier：同一 map 下 open、未 claimed、且 `Blocked by` 均已 closed 的 ticket。
-- 认领与 closeout 均为远程写操作，必须取得明确授权并写后读回。
+- 认领与 closeout 均为远程写操作，按第 8 节授权边界执行（repo://docs/agents/development-workflow.md），并写后读回；查询不授权认领或关闭。
 
 ## GitHub Actions
 

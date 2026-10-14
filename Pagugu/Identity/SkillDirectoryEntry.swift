@@ -6,7 +6,7 @@ import Foundation
 //      映射不拥有 Skill Source、Checkout 或 Git 状态事实。
 // TEST: repo://PaguguTests/IdentityTests.swift（分组、指纹与映射投影表测试）。
 
-/// Projection Type（CONTEXT.md）：Skill Installation 的形态分类。
+/// Projection Type（GLOSSARY.md）：Skill Installation 的形态分类。
 enum ProjectionType: String, Hashable, Sendable {
     /// 软链接：完全解析后归因到目标所在的 Skill Source。
     case symlink
@@ -115,7 +115,7 @@ struct SkillSourceItem: Identifiable, Hashable, Sendable {
     }
 }
 
-/// 无仓库可归行：Unattributed Installation 的呈现条目（CONTEXT.md：来源不明、不可更新）。
+/// 无仓库可归行：Unattributed Installation 的呈现条目（GLOSSARY.md：来源不明、不可更新）。
 /// 内容完全一致（内容指纹相同）的多个复制安装聚合为一个只读呈现组；
 /// 内容不同或读取不完整（无指纹）时按安装 Canonical Path 各自单列。
 /// 聚合只是呈现：不推断 Skill Source，不产生更新目标（ADR-0001 §4）。
