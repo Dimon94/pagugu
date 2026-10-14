@@ -2,7 +2,7 @@
 
 Status: accepted
 
-Related: Dimon94/pagugu#12、Dimon94/pagugu#2、Dimon94/pagugu#3、Dimon94/pagugu#4、repo://docs/adr/0001-skill-identity.md、repo://docs/adr/0002-skill-source-mapping.md、repo://CONTEXT.md
+Related: Dimon94/pagugu#12、Dimon94/pagugu#2、Dimon94/pagugu#3、Dimon94/pagugu#4、repo://docs/adr/0001-skill-identity.md、repo://docs/adr/0002-skill-source-mapping.md、repo://GLOSSARY.md
 
 ## Context
 

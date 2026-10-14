@@ -2,7 +2,7 @@
 
 Status: accepted
 
-Related: Dimon94/pagugu#13、Dimon94/pagugu#8、Dimon94/pagugu#9、Dimon94/pagugu#10、repo://docs/adr/0001-skill-identity.md、repo://docs/adr/0002-skill-source-mapping.md、repo://docs/adr/0004-checkout-git-state-and-eligible-update.md、repo://docs/adr/0005-check-run-and-checkout-observation.md、repo://docs/adr/0006-update-run-execution-and-recovery.md、repo://CONTEXT.md
+Related: Dimon94/pagugu#13、Dimon94/pagugu#8、Dimon94/pagugu#9、Dimon94/pagugu#10、repo://docs/adr/0001-skill-identity.md、repo://docs/adr/0002-skill-source-mapping.md、repo://docs/adr/0004-checkout-git-state-and-eligible-update.md、repo://docs/adr/0005-check-run-and-checkout-observation.md、repo://docs/adr/0006-update-run-execution-and-recovery.md、repo://GLOSSARY.md
 
 ## Context
 
@@ -32,7 +32,7 @@ Check Run 与映射动作为 terminal-only：动作终态写一条记录。Updat
 
 ### 6. 留存与生命周期
 
-审计记录持久保存，语义上是独立于 App Registry 的 append-only 历史集合：Registry 拥有「当前主张」（Project Scan Root、来源映射、上次观察），审计集合拥有「历史证据」；CONTEXT.md 中 Registry 的 owns 清单不扩大。单条记录写入后永不更新、合并或改写含义。容量有界 FIFO：上限 200 条，超限淘汰最旧；无 TTL（纯时间不是证据，同 ADR-0005 §7 哲学）。用户清空只删审计集合：不动 Registry、Skill Source 或 Git；清空不留墓碑记录。审计集合损坏（不可解析）即丢弃重建为空并呈现「历史不可用」，不阻断任何功能、不尝试修复——历史不是安全关键，fail-open。App 卸载随 Application Support 留存（macOS 删除 .app 不清支持目录），MVP 不提供卸载清理。导出、搜索、过滤与系统级日志镜像推迟到 MVP 后。被否决：TTL——过期时刻与证据价值无关；被否决：损坏修复流程——修复成本高于历史价值，且修复本身可能制造假象。
+审计记录持久保存，语义上是独立于 App Registry 的 append-only 历史集合：Registry 拥有「当前主张」（Project Scan Root、来源映射、上次观察），审计集合拥有「历史证据」；GLOSSARY.md 中 Registry 的 owns 清单不扩大。单条记录写入后永不更新、合并或改写含义。容量有界 FIFO：上限 200 条，超限淘汰最旧；无 TTL（纯时间不是证据，同 ADR-0005 §7 哲学）。用户清空只删审计集合：不动 Registry、Skill Source 或 Git；清空不留墓碑记录。审计集合损坏（不可解析）即丢弃重建为空并呈现「历史不可用」，不阻断任何功能、不尝试修复——历史不是安全关键，fail-open。App 卸载随 Application Support 留存（macOS 删除 .app 不清支持目录），MVP 不提供卸载清理。导出、搜索、过滤与系统级日志镜像推迟到 MVP 后。被否决：TTL——过期时刻与证据价值无关；被否决：损坏修复流程——修复成本高于历史价值，且修复本身可能制造假象。
 
 ### 7. 呈现与恢复动作边界
 

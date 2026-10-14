@@ -2,7 +2,7 @@
 
 Status: accepted
 
-Related: Dimon94/pagugu#8、Dimon94/pagugu#9、Dimon94/pagugu#10、Dimon94/pagugu#53、repo://docs/adr/0001-skill-identity.md、repo://docs/adr/0002-skill-source-mapping.md、repo://docs/adr/0003-skill-source-checkout-update-target.md、repo://docs/adr/0004-checkout-git-state-and-eligible-update.md、repo://docs/adr/0005-check-run-and-checkout-observation.md、repo://docs/adr/0006-update-run-execution-and-recovery.md、repo://docs/adr/0007-audit-evidence-and-recovery-presentation.md、repo://docs/adr/0010-invocation-surface-write-channel-and-host-config-ownership.md、repo://CONTEXT.md
+Related: Dimon94/pagugu#8、Dimon94/pagugu#9、Dimon94/pagugu#10、Dimon94/pagugu#53、repo://docs/adr/0001-skill-identity.md、repo://docs/adr/0002-skill-source-mapping.md、repo://docs/adr/0003-skill-source-checkout-update-target.md、repo://docs/adr/0004-checkout-git-state-and-eligible-update.md、repo://docs/adr/0005-check-run-and-checkout-observation.md、repo://docs/adr/0006-update-run-execution-and-recovery.md、repo://docs/adr/0007-audit-evidence-and-recovery-presentation.md、repo://docs/adr/0010-invocation-surface-write-channel-and-host-config-ownership.md、repo://GLOSSARY.md
 
 ## Context
 

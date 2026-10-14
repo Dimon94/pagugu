@@ -2,7 +2,7 @@
 
 Status: accepted
 
-Related: Dimon94/pagugu#7、Dimon94/pagugu#5、Dimon94/pagugu#6、repo://docs/adr/0003-skill-source-checkout-update-target.md、repo://docs/adr/0004-checkout-git-state-and-eligible-update.md、repo://docs/adr/0005-check-run-and-checkout-observation.md、repo://CONTEXT.md
+Related: Dimon94/pagugu#7、Dimon94/pagugu#5、Dimon94/pagugu#6、repo://docs/adr/0003-skill-source-checkout-update-target.md、repo://docs/adr/0004-checkout-git-state-and-eligible-update.md、repo://docs/adr/0005-check-run-and-checkout-observation.md、repo://GLOSSARY.md
 
 ## Context
 

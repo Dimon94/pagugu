@@ -2,7 +2,7 @@
 
 Status: accepted
 
-Related: repo://CONTEXT.md、repo://docs/adr/0010-invocation-surface-write-channel-and-host-config-ownership.md、repo://docs/adr/0004-checkout-git-state-and-eligible-update.md
+Related: repo://GLOSSARY.md、repo://docs/adr/0010-invocation-surface-write-channel-and-host-config-ownership.md、repo://docs/adr/0004-checkout-git-state-and-eligible-update.md
 
 ## Context
 

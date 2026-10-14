@@ -2,7 +2,7 @@
 
 Status: accepted
 
-Related: Dimon94/pagugu#5、Dimon94/pagugu#6、Dimon94/pagugu#7、repo://docs/adr/0001-skill-identity.md、repo://docs/adr/0003-skill-source-checkout-update-target.md、repo://CONTEXT.md
+Related: Dimon94/pagugu#5、Dimon94/pagugu#6、Dimon94/pagugu#7、repo://docs/adr/0001-skill-identity.md、repo://docs/adr/0003-skill-source-checkout-update-target.md、repo://GLOSSARY.md
 
 ## Context
 

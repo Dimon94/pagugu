@@ -2,7 +2,7 @@
 
 Status: accepted
 
-Related: Dimon94/pagugu#2、repo://CONTEXT.md
+Related: Dimon94/pagugu#2、repo://GLOSSARY.md
 
 ## Context
 

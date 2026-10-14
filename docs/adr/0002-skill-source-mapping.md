@@ -2,7 +2,7 @@
 
 Status: accepted
 
-Related: Dimon94/pagugu#4、Dimon94/pagugu#2、repo://docs/adr/0001-skill-identity.md、repo://CONTEXT.md
+Related: Dimon94/pagugu#4、Dimon94/pagugu#2、repo://docs/adr/0001-skill-identity.md、repo://GLOSSARY.md
 
 ## Context
 

@@ -2,7 +2,7 @@
 
 Status: accepted
 
-Related: repo://CONTEXT.md、repo://docs/adr/0002-skill-source-mapping.md、repo://docs/adr/0007-audit-evidence-and-recovery-presentation.md、repo://docs/adr/0008-app-registry-persistence-contract.md
+Related: repo://GLOSSARY.md、repo://docs/adr/0002-skill-source-mapping.md、repo://docs/adr/0007-audit-evidence-and-recovery-presentation.md、repo://docs/adr/0008-app-registry-persistence-contract.md
 
 ## Context
 
