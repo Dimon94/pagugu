@@ -57,6 +57,8 @@ Owner 为 Unknown 时，先把 Unknown 写进 System Map。不要用目录位置
 
 无法回答时，不要先建目录、class 或 interface。先找最近 owner。
 
+- 引入第三方依赖或框架前先确认现有依赖无法承接；引入时在交付收口写明选型依据、替代方案与它占据的边界，难回退的写 ADR。
+
 ## 5. Deep Module
 
 优先使用小而完整的 interface 隐藏 caller 不应重复知道的复杂度。
