@@ -4,7 +4,7 @@
 
 ### Issue tracker
 
-Issue 使用 GitHub `Dimon94/pagugu`。见 `docs/agents/issue-tracker.md`。
+Issue 使用 GitHub `Dimon94/reefward`。见 `docs/agents/issue-tracker.md`。
 
 ### Triage labels
 

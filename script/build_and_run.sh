@@ -2,8 +2,8 @@
 set -euo pipefail
 
 MODE="${1:-run}"
-APP_NAME="Pagugu"
-BUNDLE_ID="com.dimon.pagugu"
+APP_NAME="Reefward"
+BUNDLE_ID="com.dimon.reefward"
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DERIVED_DATA="$ROOT_DIR/.build/DerivedData"
@@ -14,7 +14,7 @@ pkill -x "$APP_NAME" >/dev/null 2>&1 || true
 
 build_app() {
     xcodebuild \
-        -project "$ROOT_DIR/Pagugu.xcodeproj" \
+        -project "$ROOT_DIR/Reefward.xcodeproj" \
         -scheme "$APP_NAME" \
         -configuration Debug \
         -destination "platform=macOS,arch=arm64" \

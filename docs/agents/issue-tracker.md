@@ -1,9 +1,9 @@
 # Issue tracker
 
-Pagugu 计划使用 GitHub Issues，项目坐标为 `Dimon94/pagugu`：
+Reefward 计划使用 GitHub Issues，项目坐标为 `Dimon94/reefward`：
 
 ```text
-https://github.com/Dimon94/pagugu
+https://github.com/Dimon94/reefward
 ```
 
 公开远程仓库已创建。Issues 与 Wayfinder labels 可用；本地代码尚未推送，远程默认分支、PR 与 Actions 状态均为 Unknown。
@@ -23,7 +23,7 @@ https://github.com/Dimon94/pagugu
 
 当 skill 说 `publish to the issue tracker`，当前任务已授权 issue 写入时，在本仓 GitHub Issues 创建 issue；否则先给可审阅正文。Skill 的发布步骤本身不授予写入权限。
 
-当 skill 说 `fetch the relevant ticket`，使用 `gh issue view <number> --repo Dimon94/pagugu --comments` 读取标题、body、labels、状态与评论。
+当 skill 说 `fetch the relevant ticket`，使用 `gh issue view <number> --repo Dimon94/reefward --comments` 读取标题、body、labels、状态与评论。
 
 ## 阻断与依赖
 

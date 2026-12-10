@@ -1,12 +1,12 @@
-# Pagugu
+# Reefward
 
-![Pagugu Logo](docs/product/assets/brand/pagugu-logo-rounded.png)
+![Reefward Logo](docs/product/assets/brand/reefward-logo-rounded.png)
 
-Pagugu 是一个面向 Codex 与 Claude Code 的本地 macOS Agent Skill 管理与安全同步应用。
+Reefward 是一个面向 Codex 与 Claude Code 的本地 macOS Agent Skill 管理与安全同步应用。
 
 当前仓库只包含可运行的技术基线：SwiftUI 主窗口、状态栏入口、构建脚本和工程治理文档。Skill 扫描、状态检查、每日检查与 Git 更新尚未实现。
 
-计划中的内容真相由 Git 源仓库拥有，Agent 安装目录只作为投影。Pagugu 只会自动更新干净且可 fast-forward 的已识别源仓库。
+计划中的内容真相由 Git 源仓库拥有，Agent 安装目录只作为投影。Reefward 只会自动更新干净且可 fast-forward 的已识别源仓库。
 
 ## 产品与架构
 
@@ -26,8 +26,8 @@ Pagugu 是一个面向 Codex 与 Claude Code 的本地 macOS Agent Skill 管理�
 
 ```bash
 xcodebuild test \
-  -project Pagugu.xcodeproj \
-  -scheme Pagugu \
+  -project Reefward.xcodeproj \
+  -scheme Reefward \
   -destination 'platform=macOS,arch=arm64' \
   -derivedDataPath .build/DerivedData \
   CODE_SIGNING_ALLOWED=NO
@@ -39,4 +39,4 @@ MIT
 
 ## 远程状态
 
-公开仓库 `Dimon94/pagugu` 已创建并用于 Issues。本地 Git 已初始化，但尚未配置 remote 或推送代码。
+公开仓库 `Dimon94/reefward` 已创建并用于 Issues。本地 Git 已初始化，但尚未配置 remote 或推送代码。

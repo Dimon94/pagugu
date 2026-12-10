@@ -1,4 +1,4 @@
-# Pagugu Logo 探索稿
+# Reefward Logo 探索稿
 
 Status: selected and archived
 
@@ -11,7 +11,7 @@ Status: selected and archived
 - 约束传递：main-prompt constraints
 - 生成方式：六张独立调用，无参考图、拼图、后处理或重采样
 - 原生尺寸：全部为 `1254 × 1254` PNG
-- 共同语义：Pagugu/帕咕咕来自寄居蟹属 `Pagurus`；外壳对应不同 Agent Host；角色表达友好、可靠、克制和可解释
+- 共同语义：Reefward/Reefward来自寄居蟹属 `Pagurus`；外壳对应不同 Agent Host；角色表达友好、可靠、克制和可解释
 - 共同约束原文：`Use no text or watermark. Add no borders, frames, cards, presentation masks, tools, props, ornaments, extra subjects, or scenery. Use no thin antennae, fragile lines, sharp tips, narrow gaps, unnecessary outlines, tiny details, textures, or decorative marks. Add no photorealistic material, dramatic bevel, glossy hotspot, deep occlusion, extrusion, strong three-dimensional rendering, or external cast shadow. Keep the background solid and uniform, with no texture, gradient, vignette, halo, or lighting variation.`
 
 ## 候选
@@ -61,5 +61,5 @@ Status: selected and archived
 - 造型：C1「探壳」。
 - 配色：C1-T4「夜航紫金」。
 - 背景与产品主题色：暖米白 `#F4EBDD`。
-- 正式资产：`../brand/pagugu-logo-square.png`、`../brand/pagugu-logo-rounded.png`、`../brand/pagugu-logo-circle.png`。
+- 正式资产：`../brand/reefward-logo-square.png`、`../brand/reefward-logo-rounded.png`、`../brand/reefward-logo-circle.png`。
 - 正式资产将生成稿的轻微背景渐变校正为精确纯色 `#F4EBDD`，不重绘角色。

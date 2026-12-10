@@ -1,10 +1,10 @@
-# Pagugu Glossary
+# Reefward Glossary
 
-本文件保存 Pagugu 的统一语言。代码、测试、issue 和文档使用以下 canonical term。
+本文件保存 Reefward 的统一语言。代码、测试、issue 和文档使用以下 canonical term。
 
 ## 已确认词汇
 
-**Pagugu**
+**Reefward**
 : 面向 Codex、Claude Code 与 Pi 的本地 macOS Agent Skill 管理、安全同步与调用面调控应用。当前实现状态以 repo://docs/architecture/current-system-map.md 为准。
 
 **Agent Host**
@@ -43,13 +43,13 @@ _Avoid_: 用内容哈希或相似度启发式把复制投影归因到 Skill Sour
 _Avoid_: 用 frontmatter `name`、安装目录名或安装位置作去重主键。
 
 **Personal Skill Root**
-: Pagugu 自动发现个人 Skill Installation 的受支持根目录。首批为 `~/.claude/skills`（Claude Code）、`~/.agents/skills`（Codex 与 Pi 共享）、`~/.codex/skills`（Codex 向后兼容保留）与 `~/.pi/agent/skills`（Pi）。一个根可以服务多个 Agent Host。
+: Reefward 自动发现个人 Skill Installation 的受支持根目录。首批为 `~/.claude/skills`（Claude Code）、`~/.agents/skills`（Codex 与 Pi 共享）、`~/.codex/skills`（Codex 向后兼容保留）与 `~/.pi/agent/skills`（Pi）。一个根可以服务多个 Agent Host。
 
 **Project Scan Root**
-: 用户明确选择并保存的项目父目录。Pagugu 只在这些目录内递归发现任意含 SKILL.md 的目录，不遍历整个 Home。保存时校验：不得为文件系统根、Home 目录、Personal Skill Root 本身或其祖先。
+: 用户明确选择并保存的项目父目录。Reefward 只在这些目录内递归发现任意含 SKILL.md 的目录，不遍历整个 Home。保存时校验：不得为文件系统根、Home 目录、Personal Skill Root 本身或其祖先。
 
 **Scan Root**
-: Personal Skill Root 与 Project Scan Root 的统称。Pagugu 的全部发现动作只发生在 Scan Root 内。
+: Personal Skill Root 与 Project Scan Root 的统称。Reefward 的全部发现动作只发生在 Scan Root 内。
 
 **Discovery Scan**
 : 遍历全部 Scan Root 发现 Skill 与 Skill Installation 的动作。它跟随软链接并以 Canonical Path 去重，产出 Scan Result。
@@ -75,7 +75,7 @@ _Avoid_: 人工覆盖软链接或仓库本体的归因、把映射指向未发�
 _Avoid_: 静默删除失效记录、用部分或失败 Scan Result 判定失效、引入人工确认复活中间态。
 
 **App Registry**
-: Pagugu 在 Application Support 中保存的单个本地 JSON。v2 恰好拥有四类当前主张：Project Scan Root 集合、来源映射集合、逐检出单槽上次观察结果与可见性主张集合（Claude/Codex；Pi 按 ADR-0011 由独占文件持有）；不拥有 Skill 内容、任何派生状态与审计证据——审计证据是物理独立的 append-only 历史集合。持久合同见 repo://docs/adr/0008-app-registry-persistence-contract.md 与 repo://docs/adr/0010-invocation-surface-write-channel-and-host-config-ownership.md。
+: Reefward 在 Application Support 中保存的单个本地 JSON。v2 恰好拥有四类当前主张：Project Scan Root 集合、来源映射集合、逐检出单槽上次观察结果与可见性主张集合（Claude/Codex；Pi 按 ADR-0011 由独占文件持有）；不拥有 Skill 内容、任何派生状态与审计证据——审计证据是物理独立的 append-only 历史集合。持久合同见 repo://docs/adr/0008-app-registry-persistence-contract.md 与 repo://docs/adr/0010-invocation-surface-write-channel-and-host-config-ownership.md。
 _Avoid_: 把派生状态、运行中状态、调用面文件事实或审计历史当作 Registry 内容；把检查计划当作持久字段。
 
 **Git Fact**
@@ -103,7 +103,7 @@ _Avoid_: 用 Installation 层状态或多检出聚合状态充当更新资格。
 _Avoid_: 持久化 run 记录或更新结果、把上次观察结果当执行许可、自动 reset/force 回滚。
 
 **审计证据（Audit Evidence）**
-: Pagugu 为手动检查、更新与来源映射维护保留的最小历史证据整体。它只回答「用户做过什么、结果是什么、下一步怎么办」；永不充当当前 Git 状态、Eligible Update、Checkout Observation freshness、执行许可或自动恢复依据。
+: Reefward 为手动检查、更新与来源映射维护保留的最小历史证据整体。它只回答「用户做过什么、结果是什么、下一步怎么办」；永不充当当前 Git 状态、Eligible Update、Checkout Observation freshness、执行许可或自动恢复依据。
 _Avoid_: 用审计证据推断当前状态或驱动副作用；日志、遥测。
 
 **审计记录（Audit Record）**
@@ -111,7 +111,7 @@ _Avoid_: 用审计证据推断当前状态或驱动副作用；日志、遥测�
 _Avoid_: 记录派生状态变化或原始命令输出；可改写历史。
 
 **Skill Read Model**
-: Pagugu 从 Skill Source、Skill Installation 与 Git 状态生成的只读 UI 投影。可更新性在 Skill Source Checkout 层逐检出裁决，Skill Installation 层只有归因状态。它不能反向成为第二真相。
+: Reefward 从 Skill Source、Skill Installation 与 Git 状态生成的只读 UI 投影。可更新性在 Skill Source Checkout 层逐检出裁决，Skill Installation 层只有归因状态。它不能反向成为第二真相。
 
 **同名共存组（Name Collision Group）**
 : 按归一化 frontmatter `name`（trim 并大小写折叠；缺失或无效时回退安装目录名）聚合的展示与诊断分组。它与 Skill Identity 正交，不参与身份判定。
@@ -131,11 +131,25 @@ _Avoid_: 用同名共存组做去重主键或归因依据。
 _Avoid_: 用宿主不支持的名义档位冒充实际生效档位。
 
 **宿主规则档案（Host Profile）**
-: 单个 Agent Host 的 Skill 规则内化：发现根集合、同名共存语义（遮蔽或歧义共存）、调用面控制通道与配置 schema。规则逐宿主参数化。Pi 通过 Pagugu 自带扩展支持「完全暴露 / 仅显式 / 全禁用」三档；「仅显式」从模型上下文隐藏 Skill，「全禁用」同时阻断显式 `/skill:name`。Pi 不支持「降级曝光」。
+: 单个 Agent Host 的 Skill 规则内化：发现根集合、同名共存语义（遮蔽或歧义共存）、调用面控制通道与配置 schema。规则逐宿主参数化。Pi 通过 Reefward 自带扩展支持「完全暴露 / 仅显式 / 全禁用」三档；「仅显式」从模型上下文隐藏 Skill，「全禁用」同时阻断显式 `/skill:name`。Pi 不支持「降级曝光」。
 _Avoid_: 把某一宿主的规则当作所有宿主的默认。
 
 **可见性主张（Visibility Claim）**
 : 用户对「Skill × Agent Host × 调用面档位」的主张。Agent Host 配置文件的事实优先：主张与事实分歧时呈现不覆盖，恢复只能由用户显式触发；失效语义复用失效映射（标注保留、不静默删除）。
+
+## 品牌策略词汇
+
+**Category Entry Points（CEP，品类进入点）**
+: 目标开发者在真实工作场景中联想到本产品品类的触发线索，用于校准品牌命名、定位文案与心智可用性。
+_Avoid_: 泛泛的功能清单、脱离使用触发场景的口号。
+
+**Distinctive Brand Assets（DBA，独特品牌资产）**
+: 除产品名称外，能让用户在无文字辅助下识别本品牌的感官识别元素（如极简螺旋壳与双液态玻璃弧带轮廓、App Icon 的深午夜靛紫至暖金琥珀渐变，以及克制的原生黑白 UI 画布）。它可与产品主名解耦留用。
+_Avoid_: 把视觉 IP 与产品名称强绑定而限制命名空间。
+
+**Brand Architecture（品牌架构）**
+: 产品主名与品类描述词（Descriptor）之间的分工结构：主名承担独特性、口碑传播与搜索独占，紧随其后的短 Descriptor 承担秒懂定位与 SEO。
+_Avoid_: 把功能关键词硬塞进主名导致失去品牌区隔。
 
 ## 仍为 Unknown
 
