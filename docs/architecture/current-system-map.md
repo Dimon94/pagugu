@@ -1,17 +1,17 @@
 # Current System Map
 
-Status: 四宿主发现、同名诊断、安全更新与来源映射可运行。MMF-1 的共享类型与接口已冻结。
+Status: 四宿主发现、同名诊断、安全更新与来源映射可运行。主窗口支持分组接管、逐宿主调控与只读文件阅读。
 
 本文件描述当前可验证的系统边界。产品动机、目标用户与目标体验见 repo://docs/product/vision.md。规划中的 Skill 扫描和更新能力不冒充现状。
 
 ## 当前事实
 
 - 产品：Reefward，本地 macOS Agent Skill 管理与安全同步应用。
-- 当前阶段：扫描五个个人根与已注册项目根，覆盖 Claude Code、Codex、Pi 与 Antigravity。主窗口提供逐检出 Git 状态、手动 Check Run、安全 Update Run、来源映射、受限恢复与审计历史。新控制面接口位于 ManagedProjection、LegacyResidue 与 Registry。
+- 当前阶段：扫描五个个人根与已注册项目根，覆盖 Claude Code、Codex、Pi 与 Antigravity。主窗口提供逐检出 Git 状态、手动 Check Run、安全 Update Run、来源映射、受限恢复与审计历史。接管、切档和旧版维护均经 AppModel intent，阅读器从 AppModel 按需取文件。
 - 技术栈：原生 Xcode macOS App、SwiftUI、Swift 6、macOS 14+。
 - 运行入口：`Reefward/App/ReefwardApp.swift`；稳定本地入口为 `script/build_and_run.sh`。
 - 分发：本地构建；App Sandbox 关闭。签名、公证和 GitHub Releases 尚未实现。
-- 持久状态：Persistence actor 读写 `~/Library/Application Support/com.dimon.reefward/registry.json` 与独立的 `audit-history.json`。Registry v3 持有扫描根、来源映射、逐检出观察、接管记录与四档主张。v1 保留迁移前证据并验证原字节后原子写入 v3。v2 暂时原位保留并进入受限恢复，迁移由 #74 落地。运行、确认计划和当次检出选择为瞬态。
+- 持久状态：Persistence actor 读写 `~/Library/Application Support/com.dimon.reefward/registry.json` 与独立的 `audit-history.json`。Registry v3 持有扫描根、来源映射、逐检出观察、接管记录与四档主张。v1/v2 校验后保留一次迁移前原字节并原子写入 v3，迁移时接管记录为空。运行、确认计划和当次检出选择为瞬态。
 - 外部系统：通过唯一 Git seam 调用本机 `git`，全部命令非交互、屏蔽仓库 hooks，且带单调时钟秒级 timeout；Check Run 只顺序 fetch，Update Run 只 fetch 单 upstream 并对被选工作树执行 `merge --ff-only <精确 SHA>`。App 退出时通过同一 seam 尽力终止在途 Git 子进程；重启不恢复 run。公开 GitHub 仓库只用于 Issues；本地代码尚未推送。
 
 ## 当前链路
@@ -21,7 +21,7 @@ Status: 四宿主发现、同名诊断、安全更新与来源映射可运行。
       -> xcodebuild
       -> Reefward.app
       -> Persistence.loadRegistry
-      -> 缺文件为空 v3 / 合法 v1 保留迁移前证据并迁移 / 正常 v3 继续 / 受限恢复全窗口阻断
+      -> 缺文件为空 v3 / 合法 v1/v2 保留迁移前证据并迁移 / 正常 v3 继续 / 受限恢复全窗口阻断
       -> Registry 投影 Project Scan Root 可用性
       -> HostProfile 提供五个 Personal Skill Root、逐路径归因与受管写入资格
       -> Discovery 扫描 Personal + Project Scan Root
@@ -39,32 +39,34 @@ Status: 四宿主发现、同名诊断、安全更新与来源映射可运行。
       -> cancel 标记目标检出需重新检查 + 写 terminal-only cancelled → 忽略 fresh 旧观察并刷新为 check-unknown → 释放互斥
       -> confirm 写审计 start → 漂移比对 → ff-only 精确 SHA → post-verify → success/failed terminal
       -> 九类失败立即停止，不自动重试、不自动回滚；AppModel 发布中文失败类与恢复方向
-      -> 成功时 AppModel 保留结果 → 完整 Discovery 刷新；post-verify facts 仅作为该次刷新一次性证据
+      -> 成功时 AppModel 保留结果 → 调和受管投影与索引 → 完整 Discovery 刷新；post-verify facts 仅作为该次刷新一次性证据
       -> 一次性事实不写 Observation、不跨刷新保留；刷新失败独立呈现且不回滚
       -> WindowGroup + MenuBarExtra
-      -> ContentView / MenuBarView
+      -> ContentView 按来源聚合已接管技能，独立列出未接管技能
+      -> 行内接管预览 → 取消清空预览 / 确认后调和；逐宿主或统一切档 → 刷新可见状态
+      -> 技能名称 → 居中只读文件阅读器；MenuBarView 打开主窗口
 
 ## 当前模块
 
 | Module | Owns | Does not own | Public interface | Depends on | Verification |
 | --- | --- | --- | --- | --- | --- |
 | ReefwardApp | 应用生命周期、自适应明暗主窗口、正式 AppIcon 与可着色状态栏窗口场景 | Skill 扫描、Git 状态、持久化 | macOS App 入口 | SwiftUI、AppKit、Assets.xcassets | `script/build_and_run.sh --verify` |
-| ContentView | Variant F 目录与详情、更新、映射、扫描范围、审计历史与受限恢复 | 状态裁决与 IO | SwiftUI `View` | SwiftUI、AppModel、DesignTokens | `ReefwardTests.swift` |
+| ContentView | 搜索与来源分组卡片、接管披露、分宿主切档、旧版维护、只读文件阅读、更新、映射、扫描范围、审计历史与受限恢复 | 状态裁决与 IO | SwiftUI `View` | SwiftUI、AppKit、AppModel、DesignTokens | `ControlPlaneE2ETests.swift`、`ReefwardTests.swift` |
 | MenuBarView | 状态栏窗口内的打开主窗口与退出动作 | 更新状态和后台调度 | SwiftUI `View` | SwiftUI、AppKit、DesignTokens | App build + launch |
 | DesignTokens | app-owned 界面视觉令牌（品牌与系统明暗画布、间距、圆角、尺寸、字号、语义状态色、表面材质、按压反馈） | 业务状态裁决、ChunUI、IA 语义 | `DesignTokens` enum、`PressFeedbackButtonStyle` | SwiftUI | `ReefwardTests` 令牌不变量 |
 | AppIdentity | 产品展示名、Bundle ID、主窗口 ID | 用户配置 | 静态常量 | Swift 标准库 | `ReefwardTests.testProductIdentity` |
 | HostProfile | 四宿主标识、发现根、同名诊断、四档与受管写入资格 | 扫描、身份和 UI | `HostProfiles.personalSkillRoots()`、`hosts(for:scope:)`、`HostVerificationStatus`、`NameCollisionEngine.groups(from:)` | Foundation | `DiscoveryPiRootsTests.swift`、`NameCollisionTests.swift` |
-| ManagedProjection | 接管预览、期望态、冲突与调和报告接口 | 上游写入、接管主张持久化 | `ProjectionReconciling`、`FileSystemProjectionReconciler` | HostProfile、Identity、Persistence 值类型 | `ManagedProjectionTests.swift` 接口桩 |
-| LegacyResidue | 旧残留报告、只读检查与 Pi 独占清理接口 | 共享配置写入 | `LegacyResidueHandling`、`FileSystemLegacyResidueHandler` | HostProfile 值类型、Foundation | `LegacyResidueTests.swift` 接口桩 |
+| ManagedProjection | 接管预览、受管投影与静态索引调和、逐宿主冲突报告 | 上游写入、接管主张持久化 | `ProjectionReconciling`、`FileSystemProjectionReconciler` | HostProfile、Identity、Persistence 值类型 | `ManagedProjectionTests.swift`、`ControlPlaneE2ETests.swift` |
+| LegacyResidue | 旧残留报告、只读检查与 Pi 独占文件卸载 | 共享配置写入 | `LegacyResidueHandling`、`FileSystemLegacyResidueHandler` | HostProfile 值类型、Foundation | `LegacyResidueTests.swift` |
 | Discovery | Discovery Scan：遍历全部 Scan Root、发现入口标注；Project Scan Root 集中排除 `.git`、依赖与构建产物目录并设 10 层深度保险，denylist 命中记 Scan Issue 但仍为 complete，第 11 层截断记 Issue/partial；软链接解析、Canonical Path 去重防环、SKILL.md 解析校验（name 缺失/空白时回退安装目录名）与原文读取、Git 工作树根检测（`.git` 存在性）、复制投影内容指纹（SHA-256，fail closed）、受管标记与描述值类型 | 宿主规则与冲突诊断（归 HostProfile）、身份归因与指纹聚合（归 Identity）、Git 子进程 | `Discovery.personalSkillRoots`、`scanAll(personalRoots:projectRoots:)`、`scanPersonalRoots(_:)`、`scanProjectRoot(_:)`、`skillMarkdown(atCanonicalPath:)`、`contentFingerprint(ofSkillAtCanonicalPath:)` | Foundation、CryptoKit、HostProfile | `ReefwardTests/DiscoveryTests.swift`、`DiscoveryPiRootsTests.swift` |
 | Identity | Skill Source Key 规范化、人工映射重验证、消费 HostProfile 归因并保留逐 Installation scope、按身份聚合、Skill Source Checkout、同一 remote 多检出及逐检出 Skill 成员清单（全部纯函数） | 宿主规则与冲突诊断、文件系统遍历、Git 调用、状态裁决与主张写入 | `SkillSourceKey.normalize(remoteURL:)`、`SkillDirectory.contents(from:gitFactsByCheckoutPath:mappings:managedRecords:)` | Foundation、HostProfile/Discovery/Git/Persistence 值类型 | `ReefwardTests/IdentityTests.swift`、`AppModelTests.swift` |
 | Git | 唯一 Git 子进程 seam；非交互环境、timeout、exit/stderr 与锁冲突原语归一化；实时正交 Checkout Git Fact、单 upstream fetch、精确 SHA ff-only、在途进程尽力终止 | Checkout Git State、失败九类与 Eligible Update 裁决、检查/更新编排 | `GitInspecting.inspectCheckout(at:scope:)`、`GitExecuting.fetch(remote:upstreamRef:at:)`、`fastForward(to:at:)`、`terminateInFlight()` | Foundation、OS、本机 git | `ReefwardTests/GitEligibilityTests.swift` |
 | Eligibility | 12 态固定 precedence、观察身份摘要匹配与 freshness 裁决（纯函数） | Git 调用、持久化、UI | `evaluate(facts:sourceKey:)`、`identityDigest(facts:sourceKey:)`、`observationMatchesIdentity`、`observationIsFresh` | Git/Identity/Persistence 值类型 | `ReefwardTests/GitEligibilityTests.swift`、`CheckRunTests.swift` |
-| Registry | 扫描根、来源映射、逐检出观察的串行变更和接管记录、可见性主张的读取 | 物理 IO、宿主文件写入 | 扫描根和映射 CRUD、`recordCheckoutObservation(_:)`、`managedSkills()`、`visibilityClaims()` 与接管和档位写入桩 | Persistence、Audit、Foundation | `RegistryTests.swift` |
-| Persistence | Registry v3 与 Audit v1 物理 IO、主张校验、v1 迁移与受限恢复、双 fsync 原子写、quarantine、外部修改检测 | 主张语义、宿主投影、Git 和扫描 | Registry load/save/reset、Audit load/append/clear | Foundation、Darwin、HostProfile | `PersistenceTests.swift` |
+| Registry | 扫描根、来源映射、逐检出观察的串行变更和接管记录、可见性主张的持久化 | 物理 IO、宿主文件写入 | 扫描根和映射 CRUD、`recordCheckoutObservation(_:)`、`managedSkills()`、`visibilityClaims()`、`upsertManagedSkill` 与 `setVisibilityClaims` | Persistence、Audit、Foundation | `RegistryTests.swift` |
+| Persistence | Registry v3 与 Audit v1 物理 IO、主张校验、v1/v2 迁移与受限恢复、双 fsync 原子写、quarantine、外部修改检测 | 主张语义、宿主投影、Git 和扫描 | Registry load/save/reset、Audit load/append/clear | Foundation、Darwin、HostProfile | `PersistenceTests.swift` |
 | Audit | 来源映射、Check Run terminal 与 Update Run started/success/cancelled/failed terminal 的窄 append 语义入口；写入/读取失败 fail-open；呈现投影派生（两段折叠、孤儿 interrupted-unknown、「历史不可用」） | 文件 IO、当前主张、恢复、执行许可 | `recordSourceMapping(...)`、`recordCheckRun(...)`、`recordUpdateStarted(...)`、`recordUpdateSucceeded(...)`、`recordUpdateCancelled(...)`、`recordUpdateFailed(...)`、`history()`、`clearHistory()`、`AuditPresentation.project(_:)` | Persistence、Foundation | `ReefwardTests/RegistryTests.swift`、`CheckRunTests.swift`、`AppModelTests.swift` |
 | Runs | Check Run 编排；Update Run fetch 重查、精确计划、确认取消、漂移比对、ff-only、post-verify、九类失败归一化与 terminal 审计；run 瞬态 | Git/观察物理 IO、UI 投影、第二把互斥锁 | `CheckRunner.startCheck(scope:)`、`UpdateRunner.prepareUpdate(request:)`、`cancelPrepared(_:)`、`executeConfirmed(_:)` | Git、Eligibility、Registry、Audit | `ReefwardTests/CheckRunTests.swift` |
-| AppModel | @MainActor composition root，发布扫描、同名诊断、Git、审计与受限恢复投影，编排互斥 Check/Update Run | 业务裁决与物理 IO | 启动/重扫、检查/更新、映射、扫描根和审计 intent | Discovery、Identity、Registry、Git、Eligibility、Runs、Audit | `AppModelTests.swift`、`AppModelCollisionTests.swift` |
+| AppModel | @MainActor composition root，发布发现、接管预览、宿主档位、投影冲突、旧残留和运行结果，编排互斥检查、更新与调和 | 业务裁决与物理 IO | 启动/重扫、接管、切档、卸载、文件阅读、检查/更新、映射、扫描根和审计 intent | Discovery、Identity、HostProfile、ManagedProjection、LegacyResidue、Registry、Git、Eligibility、Runs、Audit | `AppModelTests.swift`、`AppModelCollisionTests.swift` |
 | build_and_run.sh | kill、build、launch、进程验证 | 签名、公证、发布 | `run|--debug|--logs|--telemetry|--verify` | `xcodebuild`、macOS CLI | `--verify` |
 
 ## 产品不变量
@@ -83,7 +85,6 @@ Status: 四宿主发现、同名诊断、安全更新与来源映射可运行。
 
 ## 明确未实现
 
-- #73 落地描述与受管标记扫描及受管归因，#74 落地 v2 迁移、接管主张写入与旧残留行为，#75 落地受管投影与静态索引调和。#76 与 #77 接入编排和分组卡片。
 - `SKILL.md` frontmatter 的完整 Agent Skills 规范校验（name/description 字段违规标注）。
 - 宿主真实 logo 资源（当前为占位圆点）；签名、公证与发布。
 

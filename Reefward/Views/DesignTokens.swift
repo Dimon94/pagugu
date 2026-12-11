@@ -54,6 +54,10 @@ enum DesignTokens {
     // MARK: - 尺寸
 
     enum Size {
+        static let toolbarLogo: CGFloat = 30
+        static let skillSearchWidth: CGFloat = 340
+        static let readerWidth: CGFloat = 580
+        static let readerHeight: CGFloat = 510
         /// 欢迎页品牌 Logo
         static let welcomeLogo: CGFloat = 112
         /// 宿主 logo 占位圆点直径

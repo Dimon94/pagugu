@@ -1,31 +1,12 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-// L3 COORD: Reefward/Views/ContentView.swift
-// POS: 主窗口内容（Variant F 主从结构，#16 落地目录 IA，#20 落地目录状态短语与静默排序，#27 接线 Update Run）。
-//      左侧：平铺目录——来源仓库行（可收起/展开子 Skill 行，默认展开，chevron 独立热区）
-//      + 无仓库可归行（来源不明）；消费 Skill Read Model 给出的逐态短语与五档顺序；无分组标题、无筛选 UI。
-//      空选择回欢迎引导。「相关记录」经工具栏「最近活动」承载。
-//      检出卡逐检出提供「更新…」intent（仅 update-available 可用，其余禁用并给出原因）；
-//      确认页列出 Skill Identity、目标检出、branch/upstream、当前 HEAD → 精确 target SHA、behind 数、
-//      影响范围声明与「同一仓库的 N 个 Skill 将一起前进」名单；多 Eligible 检出当次选择不持久化。
-//      工具栏提供全量手动检查、扫描范围管理与「最近活动」三语义面（摘要、详情、清空确认；
-//      详情标注「当时记录」，失败无 stderr/命令复制/重试，只导航相关 Skill；损坏呈现「历史不可用」）；
-//      Registry 故障由全窗口门面接管，重置后呈现 quarantine 备份路径横幅；
-//      「退出自行修复」只发 AppModel.requestQuit，不直接 terminate。
-//      主窗口根画布、四个 List 与全部 app-owned sheet 消费正式暖米白主题；欢迎引导展示正式 Reefward Logo。
-//      全部视觉常量消费 DesignTokens（repo://Reefward/Views/DesignTokens.swift），不逐组件手写冲突值。
-//      View 只消费 Skill Read Model 与审计投影、只发 AppModel intent，不做 IO。
-// TEST: repo://ReefwardTests/AppModelTests.swift（投影与 intent smoke）；
-//       repo://ReefwardTests/ReefwardTests.swift（ContentView 构造、确认页完整 SHA、DesignTokens、受限恢复退出不直接 terminate）。
-
 struct ContentView: View {
     @ObservedObject var model: AppModel
-    @State private var selection: SkillDirectoryNode?
+    @State private var reader: SkillReaderSelection?
     @State private var showsProjectScanRoots = false
     @State private var showsProjectRootImporter = false
     @State private var showsRecentActivity = false
-    @State private var mappingRequest: MappingRequest?
     @State private var updateRequest: UpdateRequest?
 
     var body: some View {
@@ -82,16 +63,9 @@ struct ContentView: View {
                         repositoryRelativePath: repositoryRelativePath
                     ) else { return false }
                     showsRecentActivity = false
-                    selection = .skill(identity)
+                    reader = SkillReaderSelection(node: .skill(identity), name: model.readModel.skillEntry(for: identity)?.displayName ?? identity.repositoryRelativePath)
                     return true
                 }
-            )
-        }
-        .sheet(item: $mappingRequest) { request in
-            SourceMappingSheet(
-                model: model,
-                installation: request.installation,
-                displayName: request.displayName
             )
         }
         .sheet(item: $updateRequest) { request in
@@ -111,125 +85,52 @@ struct ContentView: View {
     }
 
     private var skillBrowser: some View {
-        NavigationSplitView {
-            SkillDirectoryListView(
-                readModel: model.readModel,
-                collapsedSources: model.collapsedSources,
-                onToggleSource: { model.toggleSourceCollapsed($0) },
-                mapSource: { installation, displayName in
-                    mappingRequest = MappingRequest(
-                        installation: installation,
-                        displayName: displayName
-                    )
-                },
-                deleteMapping: { path in
-                    _ = await model.deleteSourceMapping(installationCanonicalPath: path)
-                },
-                selection: $selection
-            )
-        } detail: {
+        ZStack {
             VStack(spacing: 0) {
                 ResultAreaView(model: model)
-                detailView
+                SkillCards(
+                    model: model,
+                    open: { reader = SkillReaderSelection(node: $0, name: $1) },
+                    update: requestUpdate,
+                    addScanRoot: { showsProjectRootImporter = true },
+                    toolbarActions: { toolbarActions }
+                )
             }
-            .background(DesignTokens.Brand.themeBackground)
-        }
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                if let progress = model.checkRunProgress {
-                    HStack(spacing: DesignTokens.Space.row) {
-                        ProgressView().controlSize(.small)
-                        Text("检查中 \(progress.completed)/\(progress.total)")
-                            .font(DesignTokens.Fonts.caption)
-                            .monospacedDigit()
-                            .foregroundStyle(DesignTokens.Status.neutral)
-                    }
-                } else {
-                    Button("检查更新", systemImage: "arrow.triangle.2.circlepath") {
-                        Task { await model.checkNow() }
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(!model.canStartCheckRun)
-                    .help(model.canStartCheckRun ? "全量检查当前完整 Scan Result 中的检出。" : model.checkRunDisabledReason)
-                }
-            }
-            ToolbarItem(placement: .primaryAction) {
-                Button("扫描范围", systemImage: "folder.badge.gearshape") {
-                    showsProjectScanRoots = true
-                }
-            }
-            ToolbarItem(placement: .primaryAction) {
-                Button("最近活动", systemImage: "clock.arrow.circlepath") {
-                    showsRecentActivity = true
-                }
+            .disabled(reader != nil)
+            .accessibilityHidden(reader != nil)
+            if let reader {
+                Color.black.opacity(0.22).ignoresSafeArea()
+                SkillFileReader(model: model, selection: reader, close: { self.reader = nil }, update: requestUpdate)
+                    .id(reader.node)
+                    .padding(DesignTokens.Space.section)
             }
         }
         .toolbarBackground(DesignTokens.Brand.themeBackground, for: .windowToolbar)
         .toolbarBackground(.visible, for: .windowToolbar)
     }
 
-    // MARK: - 右侧详情（与目录选择联动；空选择或选择失效回欢迎引导）
-
     @ViewBuilder
-    private var detailView: some View {
-        switch selection {
-        case .source(let key):
-            if let source = model.readModel.sourceItem(for: key) {
-                SkillSourcePanel(source: source, onSelectSkill: { selection = .skill($0) })
-            } else {
-                welcomePanel
+    private var toolbarActions: some View {
+        if let progress = model.checkRunProgress {
+            ProgressView().controlSize(.small)
+            Text("检查中 \(progress.completed)/\(progress.total)").monospacedDigit()
+        } else {
+            Button("检查更新", systemImage: "arrow.triangle.2.circlepath") {
+                Task { await model.checkNow() }
             }
-        case .skill(let identity):
-            if let entry = model.readModel.skillEntry(for: identity) {
-                SkillDetailPanel(
-                    entry: entry,
-                    nameCollision: model.readModel.nameCollision(for: entry.id),
-                    checkouts: model.readModel.checkoutCards(for: entry.id.sourceKey),
-                    markdown: model.skillMarkdown(canonicalPath: entry.canonicalPath),
-                    canStartUpdate: model.canStartUpdateRun,
-                    updateDisabledReason: model.updateRunDisabledReason,
-                    isPreparingUpdate: model.activeRun == .updatePreparing,
-                    startUpdate: { checkoutPath in
-                        updateRequest = UpdateRequest(
-                            skill: entry,
-                            eligibleCheckoutPaths: model.eligibleUpdateCheckoutPaths(for: entry.id),
-                            preselectedCheckoutPath: checkoutPath
-                        )
-                    },
-                    deleteMapping: { path in
-                        _ = await model.deleteSourceMapping(installationCanonicalPath: path)
-                    }
-                )
-            } else {
-                welcomePanel
-            }
-        case .invalidMapping(let path):
-            if let mapping = model.readModel.invalidMapping(for: path) {
-                InvalidSourceMappingPanel(mapping: mapping) {
-                    _ = await model.deleteSourceMapping(installationCanonicalPath: path)
-                }
-            } else {
-                welcomePanel
-            }
-        case .unattributedInstallation(let id):
-            if let item = model.readModel.unattributedItem(for: id) {
-                UnattributedInstallationPanel(
-                    item: item,
-                    nameCollision: model.readModel.nameCollision(forUnattributedInstallationID: item.id),
-                    markdown: model.skillMarkdown(canonicalPath: item.canonicalPath)
-                )
-            } else {
-                welcomePanel
-            }
-        case nil:
-            welcomePanel
+            .buttonStyle(.borderedProminent)
+            .disabled(!model.canStartCheckRun)
+            .help(model.canStartCheckRun ? "检查全部来源仓库的更新" : model.checkRunDisabledReason)
         }
+        Button("扫描范围", systemImage: "folder.badge.gearshape") { showsProjectScanRoots = true }
+        Button("最近活动", systemImage: "clock.arrow.circlepath") { showsRecentActivity = true }
     }
 
-    private var welcomePanel: some View {
-        WelcomePanel {
-            showsProjectRootImporter = true
-        }
+    private func requestUpdate(_ skill: SkillDirectoryEntry, _ path: String) {
+        reader = nil
+        updateRequest = UpdateRequest(
+            skill: skill, eligibleCheckoutPaths: [path], preselectedCheckoutPath: path
+        )
     }
 }
 
@@ -612,13 +513,6 @@ private struct PreparedUpdateSheet: View {
     }
 }
 
-private struct MappingRequest: Identifiable {
-    var id: String { installation.canonicalPath }
-
-    let installation: SkillInstallation
-    let displayName: String
-}
-
 // MARK: - Project Scan Root 管理
 
 private struct ProjectScanRootManagementView: View {
@@ -748,273 +642,6 @@ private struct RegistryRecoveryView: View {
     }
 }
 
-// MARK: - 左侧目录
-
-private struct SkillDirectoryListView: View {
-    let readModel: SkillReadModel
-    let collapsedSources: Set<SkillSourceKey>
-    let onToggleSource: (SkillSourceKey) -> Void
-    let mapSource: (SkillInstallation, String) -> Void
-    let deleteMapping: (String) async -> Void
-    @Binding var selection: SkillDirectoryNode?
-
-    var body: some View {
-        Group {
-            if readModel.isEmpty {
-                // 正常空态
-                ContentUnavailableView(
-                    "未发现 Skill",
-                    systemImage: "tray",
-                    description: Text("四个 Personal Skill Root 与已保存的 Project Scan Root 下没有可解析的 Skill。")
-                )
-            } else {
-                List(selection: $selection) {
-                    if !readModel.issues.isEmpty {
-                        Section {
-                            ForEach(readModel.issues, id: \.path) { issue in
-                                VStack(alignment: .leading, spacing: DesignTokens.Space.tight) {
-                                    Label("扫描问题", systemImage: "exclamationmark.triangle")
-                                        .font(DesignTokens.Fonts.caption)
-                                        .foregroundStyle(DesignTokens.Status.warning)
-                                    Text(issue.path)
-                                        .font(DesignTokens.Fonts.captionSmall)
-                                        .foregroundStyle(DesignTokens.Status.neutral)
-                                        .lineLimit(1)
-                                        .truncationMode(.middle)
-                                    Text(issue.reason)
-                                        .font(DesignTokens.Fonts.captionSmall)
-                                        .foregroundStyle(DesignTokens.Status.neutral)
-                                }
-                            }
-                        }
-                    }
-
-                    Section {
-                        ForEach(readModel.directoryNodes(collapsedSources: collapsedSources), id: \.self) { node in
-                            row(for: node)
-                                .tag(node)
-                        }
-                    }
-                }
-                .scrollContentBackground(.hidden)
-                .background(DesignTokens.Brand.themeBackground)
-            }
-        }
-        .navigationTitle("Skills")
-    }
-
-    @ViewBuilder
-    private func row(for node: SkillDirectoryNode) -> some View {
-        switch node {
-        case .source(let key):
-            if let source = readModel.sourceItem(for: key) {
-                SkillSourceRow(
-                    source: source,
-                    statusPhrase: readModel.directoryStatusPhrase(for: key),
-                    isCollapsed: collapsedSources.contains(key),
-                    onToggle: { onToggleSource(key) }
-                )
-            }
-        case .skill(let identity):
-            if let entry = readModel.skillEntry(for: identity) {
-                SkillRow(entry: entry)
-            }
-        case .unattributedInstallation(let id):
-            if let item = readModel.unattributedItem(for: id) {
-                UnattributedInstallationRow(
-                    item: item,
-                    mapSource: mapSource,
-                    deleteMapping: deleteMapping
-                )
-            }
-        case .invalidMapping(let path):
-            if let mapping = readModel.invalidMapping(for: path) {
-                InvalidSourceMappingRow(mapping: mapping, deleteMapping: deleteMapping)
-            }
-        }
-    }
-}
-
-// MARK: - 来源仓库行（呈现分组；chevron 独立热区，不误触行选择）
-
-private struct SkillSourceRow: View {
-    let source: SkillSourceItem
-    let statusPhrase: String?
-    let isCollapsed: Bool
-    let onToggle: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: DesignTokens.Space.tight) {
-            HStack(spacing: DesignTokens.Space.row) {
-                Button(action: onToggle) {
-                    Image(systemName: isCollapsed ? "chevron.right" : "chevron.down")
-                        .font(DesignTokens.Fonts.disclosure)
-                        .foregroundStyle(DesignTokens.Status.neutral)
-                        .frame(
-                            width: DesignTokens.Size.disclosureHotspot,
-                            height: DesignTokens.Size.disclosureHotspot
-                        )
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.pressFeedback)
-                .accessibilityLabel(isCollapsed ? "展开" : "收起")
-
-                Text(source.displayName)
-                    .font(DesignTokens.Fonts.heading)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                Spacer()
-                HostLogoSlots(hosts: source.hosts)
-            }
-            if let statusPhrase {
-                Text(statusPhrase)
-                    .font(DesignTokens.Fonts.caption)
-                    .foregroundStyle(DesignTokens.Status.neutral)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .padding(.leading, DesignTokens.Size.childIndent)
-            }
-            Text(source.id.displayString)
-                .font(DesignTokens.Fonts.captionSmall)
-                .foregroundStyle(DesignTokens.Status.neutral)
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .padding(.leading, DesignTokens.Size.childIndent)
-        }
-        .padding(.vertical, DesignTokens.Space.rowVertical)
-    }
-}
-
-// MARK: - 仓库下的子 Skill 行
-
-private struct SkillRow: View {
-    let entry: SkillDirectoryEntry
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: DesignTokens.Space.tight) {
-            HStack {
-                Text(entry.displayName)
-                    .font(DesignTokens.Fonts.rowTitle)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                Spacer()
-                HostLogoSlots(hosts: entry.hosts)
-            }
-            if entry.id.repositoryRelativePath != entry.displayName {
-                Text(entry.id.repositoryRelativePath.isEmpty ? "（仓库根目录）" : entry.id.repositoryRelativePath)
-                    .font(DesignTokens.Fonts.captionSmall)
-                    .foregroundStyle(DesignTokens.Status.neutral)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-            }
-        }
-        .padding(.leading, DesignTokens.Size.childIndent)
-        .padding(.vertical, DesignTokens.Space.rowVertical)
-    }
-}
-
-// MARK: - 无仓库可归行（来源不明）
-
-private struct UnattributedInstallationRow: View {
-    let item: UnattributedInstallationItem
-    let mapSource: (SkillInstallation, String) -> Void
-    let deleteMapping: (String) async -> Void
-    @State private var mappingPathToDelete: String?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: DesignTokens.Space.tight) {
-            HStack(spacing: DesignTokens.Space.row) {
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .font(DesignTokens.Fonts.caption)
-                    .foregroundStyle(DesignTokens.Status.warning)
-                Text(item.displayName)
-                    .font(DesignTokens.Fonts.rowTitle)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                Text("来源不明")
-                    .font(DesignTokens.Fonts.caption)
-                    .foregroundStyle(DesignTokens.Status.warning)
-                Spacer()
-                HostLogoSlots(hosts: item.hosts)
-                if item.installations.contains(where: {
-                    $0.projectionType == .copy || $0.sourceMapping != nil
-                }) {
-                    Menu("来源映射") {
-                        ForEach(item.installations, id: \.asFoundPath) { installation in
-                            if installation.projectionType == .copy && installation.sourceMapping == nil {
-                                Button("指定：\(installation.asFoundPath)") {
-                                    mapSource(installation, item.displayName)
-                                }
-                            } else if installation.sourceMapping != nil {
-                                Button("删除：\(installation.asFoundPath)", role: .destructive) {
-                                    mappingPathToDelete = installation.canonicalPath
-                                }
-                            }
-                        }
-                    }
-                    .menuStyle(.borderlessButton)
-                    .accessibilityLabel("管理 \(item.displayName) 的来源映射")
-                }
-            }
-            // 消歧 caption：聚合组显示安装位置数，单例显示路径（同名不同内容按此区分）
-            Text(item.installations.count > 1
-                 ? "\(item.installations.count) 个安装位置"
-                 : (item.installations.first?.asFoundPath ?? item.canonicalPath))
-                .font(DesignTokens.Fonts.captionSmall)
-                .foregroundStyle(DesignTokens.Status.neutral)
-                .lineLimit(1)
-                .truncationMode(.middle)
-        }
-        .padding(.vertical, DesignTokens.Space.rowVertical)
-        .alert(
-            "确认删除来源映射？",
-            isPresented: Binding(
-                get: { mappingPathToDelete != nil },
-                set: { if !$0 { mappingPathToDelete = nil } }
-            )
-        ) {
-            Button("取消", role: .cancel) { mappingPathToDelete = nil }
-            Button("删除映射", role: .destructive) {
-                guard let path = mappingPathToDelete else { return }
-                mappingPathToDelete = nil
-                Task { await deleteMapping(path) }
-            }
-        } message: {
-            Text("只删除映射记录。不会修改 Skill Installation、Skill Source 或 Git 工作树。")
-        }
-    }
-}
-
-private struct InvalidSourceMappingRow: View {
-    let mapping: SourceMappingProjection
-    let deleteMapping: (String) async -> Void
-    @State private var showsDeleteConfirmation = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: DesignTokens.Space.inline) {
-            Label("来源映射失效", systemImage: "exclamationmark.triangle.fill")
-                .font(DesignTokens.Fonts.caption)
-                .foregroundStyle(DesignTokens.Status.warning)
-            Text(mapping.installationCanonicalPath)
-                .font(DesignTokens.Fonts.evidence)
-                .lineLimit(1)
-                .truncationMode(.middle)
-            Button("删除映射", role: .destructive) { showsDeleteConfirmation = true }
-                .font(DesignTokens.Fonts.caption)
-        }
-        .alert("确认删除来源映射？", isPresented: $showsDeleteConfirmation) {
-            Button("取消", role: .cancel) {}
-            Button("删除映射", role: .destructive) {
-                Task { await deleteMapping(mapping.installationCanonicalPath) }
-            }
-        } message: {
-            Text("只删除映射记录。不会修改 Skill Installation、Skill Source 或 Git 工作树。")
-        }
-    }
-}
-
-// MARK: - 宿主 logo 槽位（占位图形，真实 logo 归后续票）
-
 private struct HostLogoSlots: View {
     let hosts: Set<AgentHost>
 
@@ -1056,119 +683,7 @@ private struct HostLogoDot: View {
     }
 }
 
-// MARK: - 右侧详情：来源仓库行
-
-private struct SkillSourcePanel: View {
-    let source: SkillSourceItem
-    let onSelectSkill: (SkillIdentity) -> Void
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: DesignTokens.Space.section) {
-                VStack(alignment: .leading, spacing: DesignTokens.Space.block) {
-                    Text(source.displayName)
-                        .font(DesignTokens.Fonts.panelTitle)
-                    HostLogoSlots(hosts: source.hosts)
-                }
-
-                VStack(alignment: .leading, spacing: DesignTokens.Space.inline) {
-                    Text("包含的 Skill（\(source.skills.count) 个）")
-                        .font(DesignTokens.Fonts.heading)
-                    ForEach(source.skills) { entry in
-                        Button {
-                            onSelectSkill(entry.id)
-                        } label: {
-                            HStack {
-                                Text(entry.displayName)
-                                    .font(DesignTokens.Fonts.body)
-                                    .lineLimit(1)
-                                    .truncationMode(.tail)
-                                Spacer()
-                                Image(systemName: "chevron.right")
-                                    .font(DesignTokens.Fonts.disclosure)
-                                    .foregroundStyle(DesignTokens.Status.neutral)
-                            }
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.pressFeedback)
-                    }
-                }
-
-                SourceIdentityBlock(sourceKey: source.id, repositoryRelativePath: nil)
-
-                Spacer()
-            }
-            .padding(DesignTokens.Space.section)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-    }
-}
-
-// MARK: - 右侧详情：Skill（状态与检出、安装位置、来源标识、SKILL.md 原文）
-
-private struct SkillDetailPanel: View {
-    let entry: SkillDirectoryEntry
-    let nameCollision: NameCollisionReadModel?
-    let checkouts: [CheckoutCardReadModel]
-    let markdown: String?
-    let canStartUpdate: Bool
-    let updateDisabledReason: String
-    let isPreparingUpdate: Bool
-    let startUpdate: (String?) -> Void
-    let deleteMapping: (String) async -> Void
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: DesignTokens.Space.section) {
-                VStack(alignment: .leading, spacing: DesignTokens.Space.block) {
-                    Text(entry.displayName)
-                        .font(DesignTokens.Fonts.panelTitle)
-                    HostLogoSlots(hosts: entry.hosts)
-                }
-
-                if let nameCollision {
-                    NameCollisionBlock(collision: nameCollision)
-                }
-
-                CheckoutStatusBlock(
-                    checkouts: checkouts,
-                    canStartUpdate: canStartUpdate,
-                    updateDisabledReason: updateDisabledReason,
-                    isPreparingUpdate: isPreparingUpdate,
-                    startUpdate: startUpdate
-                )
-
-                InstallationsBlock(
-                    installations: entry.installations,
-                    deleteMapping: deleteMapping
-                )
-
-                SourceIdentityBlock(
-                    sourceKey: entry.id.sourceKey,
-                    repositoryRelativePath: entry.id.repositoryRelativePath
-                )
-
-                MarkdownSourceBlock(markdown: markdown)
-
-                UpdateActionBlock(
-                    checkouts: checkouts,
-                    canStartUpdate: canStartUpdate,
-                    updateDisabledReason: updateDisabledReason,
-                    isPreparingUpdate: isPreparingUpdate,
-                    startUpdate: startUpdate
-                )
-
-                Spacer()
-            }
-            .padding(DesignTokens.Space.section)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-    }
-}
-
-// MARK: - 详情块：同名共存组（只读；不参与身份、归因或更新资格）
-
-private struct NameCollisionBlock: View {
+struct NameCollisionBlock: View {
     let collision: NameCollisionReadModel
 
     var body: some View {
@@ -1198,83 +713,7 @@ private struct NameCollisionBlock: View {
 
 // MARK: - 详情块：状态与检出（逐检出，不造来源级聚合状态）
 
-private struct CheckoutStatusBlock: View {
-    let checkouts: [CheckoutCardReadModel]
-    let canStartUpdate: Bool
-    let updateDisabledReason: String
-    let isPreparingUpdate: Bool
-    let startUpdate: (String?) -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: DesignTokens.Space.block) {
-            Text("状态与检出")
-                .font(DesignTokens.Fonts.heading)
-            ForEach(checkouts) { checkout in
-                CheckoutCard(
-                    checkout: checkout,
-                    canStartUpdate: canStartUpdate,
-                    updateDisabledReason: updateDisabledReason,
-                    isPreparingUpdate: isPreparingUpdate,
-                    startUpdate: startUpdate
-                )
-            }
-        }
-    }
-}
-
-// MARK: - 详情块：更新动作（逐检出 intent 入口；S5/US14）
-
-private struct UpdateActionBlock: View {
-    let checkouts: [CheckoutCardReadModel]
-    let canStartUpdate: Bool
-    let updateDisabledReason: String
-    let isPreparingUpdate: Bool
-    let startUpdate: (String?) -> Void
-
-    private var eligibleCheckouts: [CheckoutCardReadModel] {
-        checkouts.filter { $0.state == .updateAvailable }
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: DesignTokens.Space.block) {
-            Text("更新动作")
-                .font(DesignTokens.Fonts.heading)
-            if eligibleCheckouts.isEmpty {
-                Text("当前没有可更新的检出。")
-                    .font(DesignTokens.Fonts.caption)
-                    .foregroundStyle(DesignTokens.Status.neutral)
-            } else {
-                Text(eligibleCheckouts.count == 1
-                     ? "1 个检出可更新。"
-                     : "\(eligibleCheckouts.count) 个检出可更新；确认时当次选择一个，不持久化。")
-                    .font(DesignTokens.Fonts.caption)
-                    .foregroundStyle(DesignTokens.Status.neutral)
-                Button {
-                    startUpdate(nil)
-                } label: {
-                    if isPreparingUpdate {
-                        HStack(spacing: DesignTokens.Space.row) {
-                            ProgressView().controlSize(.small)
-                            Text("正在重查…")
-                        }
-                    } else {
-                        Text("更新…")
-                    }
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(!canStartUpdate || isPreparingUpdate)
-                .help(updateHelp)
-            }
-        }
-    }
-
-    private var updateHelp: String {
-        if !canStartUpdate { return updateDisabledReason }
-        return "重查并确认精确计划后执行；一次只更新一个工作树。"
-    }
-}
-
-private struct CheckoutCard: View {
+struct CheckoutCard: View {
     let checkout: CheckoutCardReadModel
     var canStartUpdate: Bool = false
     var updateDisabledReason: String = ""
@@ -1440,55 +879,7 @@ private struct CheckoutCard: View {
 
 // MARK: - 右侧详情：无仓库可归（来源不明）
 
-private struct UnattributedInstallationPanel: View {
-    let item: UnattributedInstallationItem
-    let nameCollision: NameCollisionReadModel?
-    let markdown: String?
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: DesignTokens.Space.section) {
-                VStack(alignment: .leading, spacing: DesignTokens.Space.block) {
-                    Text(item.displayName)
-                        .font(DesignTokens.Fonts.panelTitle)
-                    HostLogoSlots(hosts: item.hosts)
-                }
-
-                if let nameCollision {
-                    NameCollisionBlock(collision: nameCollision)
-                }
-
-                InstallationsBlock(installations: item.installations)
-
-                VStack(alignment: .leading, spacing: DesignTokens.Space.inline) {
-                    Text("来源标识")
-                        .font(DesignTokens.Fonts.heading)
-                    Text("来源不明")
-                        .font(DesignTokens.Fonts.body)
-                        .foregroundStyle(DesignTokens.Status.warning)
-                    Text("复制投影未关联任何已发现 Skill Source；不参与更新。")
-                        .font(DesignTokens.Fonts.caption)
-                        .foregroundStyle(DesignTokens.Status.neutral)
-                    if item.installations.count > 1 {
-                        Text("内容完全一致的 \(item.installations.count) 个安装位置已聚合为一个条目（仍来源不明、不可更新）。")
-                            .font(DesignTokens.Fonts.caption)
-                            .foregroundStyle(DesignTokens.Status.neutral)
-                    }
-                }
-
-                MarkdownSourceBlock(markdown: markdown)
-
-                Spacer()
-            }
-            .padding(DesignTokens.Space.section)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-    }
-}
-
-// MARK: - 详情块：安装位置（路径 + 宿主 + 投影/归因）
-
-private struct InstallationsBlock: View {
+struct InstallationsBlock: View {
     let installations: [SkillInstallation]
     var deleteMapping: ((String) async -> Void)? = nil
     @State private var mappingPathToDelete: String?
@@ -1574,60 +965,6 @@ private struct InstallationsBlock: View {
 
 // MARK: - 详情块：来源标识
 
-private struct SourceIdentityBlock: View {
-    let sourceKey: SkillSourceKey
-    let repositoryRelativePath: String?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: DesignTokens.Space.inline) {
-            Text("来源标识")
-                .font(DesignTokens.Fonts.heading)
-            LabeledContent("Skill Source Key") {
-                Text(sourceKey.displayString)
-                    .font(DesignTokens.Fonts.evidenceBody)
-                    .textSelection(.enabled)
-            }
-            if let repositoryRelativePath {
-                LabeledContent("仓内相对路径") {
-                    Text(repositoryRelativePath.isEmpty ? "（仓库根目录）" : repositoryRelativePath)
-                        .font(DesignTokens.Fonts.evidenceBody)
-                        .textSelection(.enabled)
-                }
-            }
-        }
-    }
-}
-
-// MARK: - 详情块：SKILL.md 原文（只读、可选中）
-
-private struct MarkdownSourceBlock: View {
-    let markdown: String?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: DesignTokens.Space.inline) {
-            Text("SKILL.md 原文（只读）")
-                .font(DesignTokens.Fonts.heading)
-            if let markdown {
-                Text(markdown)
-                    .font(DesignTokens.Fonts.markdown)
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(DesignTokens.Space.block)
-                    .background(
-                        DesignTokens.Surface.inset,
-                        in: RoundedRectangle(cornerRadius: DesignTokens.Radius.inset)
-                    )
-            } else {
-                Text("无法读取 SKILL.md。")
-                    .font(DesignTokens.Fonts.rowTitle)
-                    .foregroundStyle(DesignTokens.Status.neutral)
-            }
-        }
-    }
-}
-
-// MARK: - 来源映射
-
 private struct MappingTargetGroup: Identifiable {
     var id: SkillSourceKey { sourceKey }
 
@@ -1635,80 +972,58 @@ private struct MappingTargetGroup: Identifiable {
     let entries: [SkillDirectoryEntry]
 }
 
-private struct SourceMappingSheet: View {
-    @Environment(\.dismiss) private var dismiss
+struct SourceMappingEditor: View {
     @ObservedObject var model: AppModel
     let installation: SkillInstallation
     let displayName: String
+    let close: () -> Void
     @State private var query = ""
+    @State private var selected: SkillIdentity?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: DesignTokens.Space.block) {
-            HStack {
-                VStack(alignment: .leading, spacing: DesignTokens.Space.tight) {
-                    Text("指定来源")
-                        .font(DesignTokens.Fonts.panelTitle)
-                    Text(installation.asFoundPath)
-                        .font(DesignTokens.Fonts.evidence)
-                        .foregroundStyle(DesignTokens.Status.neutral)
-                }
-                Spacer()
-                Button("关闭") { dismiss() }
-                    .keyboardShortcut(.cancelAction)
-            }
-
+        VStack(alignment: .leading, spacing: DesignTokens.Space.row) {
+            Text("绑定来源只记录归属，安装文件保持原样。").font(DesignTokens.Fonts.heading)
+            Text(installation.asFoundPath).font(DesignTokens.Fonts.evidence).textSelection(.enabled)
             if model.readModel.mappingTargets.isEmpty {
-                ContentUnavailableView(
-                    "没有可指定的 Skill",
-                    systemImage: "folder.badge.plus",
-                    description: Text("请先添加包含 Skill Source 的 Project Scan Root。")
-                )
+                Text("请先添加包含来源仓库的扫描范围。")
             } else {
-                List {
-                    ForEach(filteredGroups) { group in
-                        Section(group.sourceKey.registryValue) {
-                            ForEach(group.entries) { target in
-                                Button {
-                                    Task {
-                                        let created = await model.createSourceMapping(
-                                            installationCanonicalPath: installation.canonicalPath,
-                                            targetIdentity: target.id
-                                        )
-                                        if created { dismiss() }
-                                    }
-                                } label: {
-                                    VStack(alignment: .leading, spacing: DesignTokens.Space.tight) {
-                                        Text(target.displayName)
-                                        Text(target.id.repositoryRelativePath.isEmpty
-                                             ? "（仓库根目录）"
-                                             : target.id.repositoryRelativePath)
-                                            .font(DesignTokens.Fonts.evidence)
-                                            .foregroundStyle(DesignTokens.Status.neutral)
-                                        if target.displayName != displayName {
-                                            Label(
-                                                "frontmatter name 不同；名称不参与身份，不阻断指定。",
-                                                systemImage: "exclamationmark.triangle"
-                                            )
-                                            .font(DesignTokens.Fonts.caption)
-                                            .foregroundStyle(DesignTokens.Status.warning)
-                                        }
-                                    }
-                                    .frame(maxWidth: .infinity, alignment: .leading)
+                HStack {
+                    TextField("筛选技能或来源", text: $query)
+                        .onChange(of: query) { selected = nil }
+                    Picker("来源技能", selection: $selected) {
+                        Text("选择已发现的技能").tag(nil as SkillIdentity?)
+                        ForEach(filteredGroups) { group in
+                            Section(group.sourceKey.displayString) {
+                                ForEach(group.entries) { entry in
+                                    Text("\(entry.displayName) · \(entry.id.repositoryRelativePath)")
+                                        .tag(Optional(entry.id))
                                 }
-                                .buttonStyle(.pressFeedback)
-                                .accessibilityLabel("指定来源为 \(target.displayName)")
                             }
                         }
                     }
                 }
-                .scrollContentBackground(.hidden)
-                .background(DesignTokens.Brand.themeBackground)
-                .searchable(text: $query, prompt: "筛选 Skill 或来源")
+                if let selected {
+                    Text("\(selected.sourceKey.displayString) · \(selected.repositoryRelativePath)")
+                    if model.readModel.skillEntry(for: selected)?.displayName != displayName {
+                        Text("技能名称不同，请核对来源和安装位置。")
+                    }
+                }
+            }
+            HStack {
+                Spacer()
+                Button("取消") { close() }
+                Button("确认绑定") {
+                    guard let selected else { return }
+                    Task {
+                        if await model.createSourceMapping(installationCanonicalPath: installation.canonicalPath,
+                                                          targetIdentity: selected) { close() }
+                    }
+                }.disabled(selected == nil || model.activeRun != nil)
             }
         }
-        .padding(DesignTokens.Space.sheetPadding)
-        .frame(minWidth: 680, minHeight: 480)
-        .background(DesignTokens.Brand.themeBackground)
+        .font(DesignTokens.Fonts.caption)
+        .padding(DesignTokens.Space.cardPadding)
+        .background(DesignTokens.Surface.inset, in: RoundedRectangle(cornerRadius: DesignTokens.Radius.inset))
     }
 
     private var filteredGroups: [MappingTargetGroup] {
@@ -1729,7 +1044,7 @@ private struct SourceMappingSheet: View {
     }
 }
 
-private struct InvalidSourceMappingPanel: View {
+struct InvalidSourceMappingPanel: View {
     let mapping: SourceMappingProjection
     let deleteMapping: () async -> Void
     @State private var showsDeleteConfirmation = false
@@ -1762,7 +1077,7 @@ private struct InvalidSourceMappingPanel: View {
 
 // MARK: - 欢迎引导
 
-private struct WelcomePanel: View {
+struct WelcomePanel: View {
     let addProjectScanRoot: () -> Void
 
     var body: some View {
@@ -1777,9 +1092,9 @@ private struct WelcomePanel: View {
                     .font(DesignTokens.Fonts.heading)
             }
         } description: {
-            Text("Reefward 自动发现四个 Personal Skill Root 下的 Skill。\n从左侧目录选择一个 Skill 查看详情，或添加 Project Scan Root 扩展扫描范围。")
+            Text("尚未发现技能。添加项目目录，扫描其中的技能。")
         } actions: {
-            Button("添加 Project Scan Root", systemImage: "folder.badge.plus") {
+            Button("添加扫描范围", systemImage: "folder.badge.plus") {
                 addProjectScanRoot()
             }
             .buttonStyle(.borderedProminent)

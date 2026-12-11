@@ -1,8 +1,139 @@
-import Foundation
+import SwiftUI
 import XCTest
 @testable import Reefward
 
 final class ControlPlaneE2ETests: XCTestCase {
+    @MainActor
+    func testMainWindowSharedTakeoverAndHostControls() async throws {
+        let fixture = try makeFixture()
+        let upstream = fixture.checkout.appendingPathComponent("alpha")
+        let markdown = upstream.appendingPathComponent("SKILL.md")
+        try fixture.writeSkill("alpha", description: "共享安装示例", body: "# 使用说明\n\n- 打开 **参考文件**", at: markdown)
+        try fixture.write("参考文本", at: upstream.appendingPathComponent("guide.txt"))
+        try fixture.commit("Add reader files", at: fixture.checkout)
+        let shared = fixture.home.appendingPathComponent(".agents/skills/alpha")
+        let before = try Data(contentsOf: markdown)
+        let model = fixture.model()
+        let host = NSHostingView(rootView: ContentView(model: model).frame(width: 1060, height: 640))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1060, height: 640),
+                              styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        NSApp.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+        host.sizingOptions = []
+        window.contentView = host
+        window.center()
+        window.makeKeyAndOrderFront(nil)
+        defer { window.orderOut(nil) }
+
+        func find(_ label: String) -> NSObject? {
+            func descend(_ node: NSObject) -> NSObject? {
+                let values = ["accessibilityLabel", "accessibilityTitle", "accessibilityValue"].compactMap { key in
+                    node.responds(to: NSSelectorFromString(key)) ? node.value(forKey: key) as? String : nil
+                }
+                if values.contains(label) { return node }
+                let count = node.accessibilityArrayAttributeCount(.children)
+                for case let child as NSObject in node.accessibilityArrayAttributeValues(.children, index: 0, maxCount: count) {
+                    if let match = descend(child) { return match }
+                }
+                return nil
+            }
+            return descend(host)
+        }
+
+        func element(_ label: String, enabled: Bool = false) async throws -> NSObject {
+            let deadline = ContinuousClock.now + .seconds(8)
+            while ContinuousClock.now < deadline {
+                if let match = find(label), !enabled || (match as AnyObject).isAccessibilityEnabled?() == true {
+                    return match
+                }
+                try await Task.sleep(for: .milliseconds(25))
+            }
+            throw NSError(domain: "ReefwardWindow", code: 1, userInfo: [NSLocalizedDescriptionKey: "窗口未出现可用控件「\(label)」"])
+        }
+
+        func press(_ label: String) async throws {
+            let control = try await element(label, enabled: true)
+            XCTAssertEqual((control as AnyObject).accessibilityPerformPress?(), true, label)
+        }
+
+        func attach(_ name: String) throws {
+            host.display()
+            let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+            host.cacheDisplay(in: host.bounds, to: bitmap)
+            let attachment = XCTAttachment(data: try XCTUnwrap(bitmap.representation(using: .png, properties: [:])),
+                                           uniformTypeIdentifier: "public.png")
+            attachment.name = name
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
+
+        _ = try await element("欢迎使用 Reefward")
+        try attach("初次发现空态")
+        try fixture.link(upstream, at: shared)
+        try fixture.writeSkill("local-note", at: fixture.projection(.claude, "local-note").appendingPathComponent("SKILL.md"))
+        try fixture.write("export const REEFWARD_PI_EXTENSION_VERSION = \"1\";",
+                          at: fixture.home.appendingPathComponent(".pi/agent/extensions/reefward-visibility/index.ts"))
+        try fixture.write("{\"skillOverrides\": {}}", at: fixture.home.appendingPathComponent(".claude/settings.json"))
+        await model.rescan()
+        try await press("绑定来源…")
+        _ = try await element("确认绑定")
+        try await press("取消")
+        try await press("手动清理步骤")
+        _ = try await element("收起步骤")
+        try await press("收起步骤")
+
+        try await press("交给 Reefward 接管")
+        for verified in Fixture.hosts {
+            _ = try await element("\(verified.displayName) · 按需搜索 · \(fixture.projection(verified, "alpha").path)")
+        }
+        _ = try await element("将移除共享旧链接 \(shared.path)。Codex、Pi、Antigravity 共读此链接，移除后将失去这个入口。Antigravity 保持只读。")
+        try attach("S2-共享根行内披露")
+        try await press("取消")
+        XCTAssertNil(model.pendingTakeoverPreview)
+        XCTAssertNil(find("确认接管"))
+        XCTAssertEqual(try fixture.linkTarget(shared), upstream.path)
+        XCTAssertEqual(try Data(contentsOf: markdown), before)
+        XCTAssertFalse(fixture.exists(fixture.registry))
+        for verified in Fixture.hosts { XCTAssertFalse(fixture.exists(fixture.projection(verified, "alpha"))) }
+        XCTAssertEqual(try fixture.git(["status", "--porcelain"], at: fixture.checkout), "")
+
+        try await press("交给 Reefward 接管")
+        try await press("确认接管")
+        let identity = fixture.localIdentity("alpha")
+        for (verified, level) in [(AgentHost.codex, ExposureLevel.direct), (.claude, .manualOnly), (.pi, .disabled)] {
+            try await press("\(verified.displayName) · 按需搜索")
+            try await press("\(verified.displayName) · \(level.displayName)")
+            _ = try await element("\(verified.displayName) · \(level.displayName)")
+            XCTAssertEqual(model.readModel.managedSkill(for: identity)?.levelsByHost[verified], level)
+        }
+        try await press("Antigravity · 运行时未证实 — 已锁定只读")
+        _ = try await element("运行时未证实 — 已锁定只读。通过真实登录态验证后开放调控。")
+        try attach("三宿主逐个切档与只读提示")
+        try await press("阅读 alpha")
+        _ = try await element("使用说明")
+        _ = try await element("复制路径")
+        _ = try await element("在 Finder 中显示")
+        try attach("只读技能文件阅读器")
+        try await press("关闭")
+        model.searchQuery = "no-matches"
+        try await press("查看全部技能")
+        XCTAssertEqual(model.searchQuery, "")
+
+        let conflict = fixture.projection(.pi, "alpha").appendingPathComponent("SKILL.md")
+        try fixture.writeSkill("alpha", at: conflict)
+        try fixture.write("本地改动", at: upstream.appendingPathComponent("guide.txt"))
+        try await press("Pi · 停用")
+        try await press("Pi · 按需搜索")
+        _ = try await element("Pi · 目录冲突")
+        _ = try await element("本地有未提交修改 · 暂停更新")
+        try attach("目录冲突与逐检出阻断")
+        try FileManager.default.moveItem(at: fixture.checkout, to: fixture.directory.appendingPathComponent("moved"))
+        try await press("重试同步")
+        _ = try await element("上游目录未找到 · 保留现有投影")
+        XCTAssertTrue(fixture.exists(fixture.projection(.codex, "alpha")))
+        try attach("上游缺失保留投影")
+
+    }
+
     @MainActor
     func testS4TakeoverExposureAndZeroWriteRescan() async throws {
         let fixture = try makeFixture()

@@ -1,9 +1,27 @@
 # Views 模块合同（L2）
 
-主窗口消费 Skill Read Model，并通过 AppModel 发出动作。目录呈现来源仓库、子 Skill、来源不明及失效映射。详情呈现已发现宿主、同名诊断、逐检出状态、安装位置、来源与 SKILL.md。Magpie 式分组卡片和行内调控由 #77 接入。
+主窗口通过 AppModel 浏览、接管和调控技能。Skill Read Model 提供身份、安装、检出与宿主事实。视图持有选择、展开和阅读状态。磁盘、Git 和 Registry 的操作由 AppModel 编排。
 
-- `ContentView.swift` 提供目录、详情、扫描范围、来源映射、检查更新、更新确认和「最近活动」。检出卡片逐检出发起更新，多目标时当次选定，确认页展示精确计划和影响名单。受限恢复占据全窗口，退出动作交给 `AppModel.requestQuit()`。
-- `DesignTokens.swift` 定义应用自有界面的品牌、间距、圆角、尺寸、字形、状态色与按压反馈。窗口跟随系统明暗外观。
-- `MenuBarView.swift` 提供打开主窗口与退出。
+## `ContentView.swift` 文件合同（L3）
 
-测试见 repo://ReefwardTests/AppModelTests.swift 和 repo://ReefwardTests/ReefwardTests.swift。
+主窗口承载分组卡片、阅读器、扫描范围、来源绑定、更新和最近活动。更新入口绑定用户选定的检出，确认页展示精确版本与受影响的技能。受限恢复占据全窗口，退出交给 `AppModel.requestQuit()`。
+
+## `SkillCards.swift` 文件合同（L3）
+
+搜索按技能名称或描述过滤，顶部计数覆盖完整集合。已接管技能按来源聚合，逐检出显示更新资格；未接管技能按身份或来源不明的安装组呈现。点击名称打开阅读器。来源不明的复制安装可按路径选定并绑定来源。
+
+行内接管确认逐项展示 `pendingTakeoverPreview` 的目标档位、路径与旧链接影响。取消只调用 `cancelTakeover()`。已接管行按读模型显示逐宿主档位、冲突与恢复路径。点击档位统一设置已验证宿主，点击宿主可单独设置；锁标展示验证条件。上游缺失时保留投影并禁用改档。旧版维护条仅在收到残留报告或操作错误时出现。
+
+## `SkillFileReader.swift` 文件合同（L3）
+
+阅读器按所选身份调用 `skillFiles(for:)` 和 `readSkillFile(named:for:)`。以两列呈现 SKILL.md 文件头、完整来源与逐检出摘要，以排版正文呈现 Markdown。文件选择、复制路径与 Finder 使用同一份文件投影。维护详情提供安装位置、同名诊断、映射删除与逐检出事实。
+
+## `DesignTokens.swift` 文件合同（L3）
+
+统一品牌、间距、圆角、尺寸、字形、状态色和按压反馈。窗口跟随系统明暗外观。
+
+## `MenuBarView.swift` 文件合同（L3）
+
+状态栏提供打开主窗口和退出动作。
+
+实际窗口验收见 repo://ReefwardTests/ControlPlaneE2ETests.swift 的 `testMainWindowSharedTakeoverAndHostControls`。主题与恢复入口见 repo://ReefwardTests/ReefwardTests.swift。

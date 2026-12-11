@@ -182,8 +182,8 @@ final class ReefwardTests: XCTestCase {
         )
         XCTAssertEqual(
             contentSource.components(separatedBy: ".scrollContentBackground(.hidden)").count - 1,
-            4,
-            "四个 List 都必须移除遮挡主题色的系统滚动背景"
+            2,
+            "扫描范围与最近活动的 List 都必须移除遮挡主题色的系统滚动背景"
         )
         XCTAssertTrue(
             menuSource.contains(".background(DesignTokens.Brand.themeBackground)"),
