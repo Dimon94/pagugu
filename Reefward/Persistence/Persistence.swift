@@ -3,8 +3,9 @@ import Foundation
 
 // L3 COORD: Reefward/Persistence/Persistence.swift
 // INPUT: Application Support 目录或测试注入目录中的 registry.json 与 audit-history.json。
-// OUTPUT: RegistryDocument 当前主张、带迁移 commit-time 漂移保护的阻断式 RegistryRecovery，或 fail-open AuditDocument。
+// OUTPUT: Registry v3、阻断式 RegistryRecovery 或 fail-open AuditDocument。
 // POS: Persistence 物理 owner。依赖 Foundation/Darwin 与 HostProfile canonical 值/支持矩阵，不拥有主张语义。
+// 迁移 v1/v2 保留单份原字节快照，原子替换前比对源文件。历史主张转换档位，接管记录留空。
 
 // Audit schemaVersion 当前只接受 1；Audit FIFO 上限 200。
 // Audit action 为 source-mapping / check-run / update-run；Update start 无 outcome，terminal 使用 success/cancelled/failed；
@@ -14,27 +15,58 @@ private struct RegistrySchemaHeader: Decodable {
     let schemaVersion: Int
 }
 
-private struct RegistryDocumentV1: Decodable {
-    let schemaVersion: Int
-    let projectScanRoots: [ProjectScanRootRecord]
-    let sourceMappings: [String: SourceMappingRecord]
-    let checkoutObservations: [String: CheckoutObservation]
+private struct LegacyRegistryDocument: Decodable {
+    private enum CodingKeys: String, CodingKey {
+        case schemaVersion, projectScanRoots, sourceMappings, checkoutObservations, visibilityClaims
+    }
 
-    func migratedToCurrentSchema() throws -> RegistryDocument {
-        guard schemaVersion == 1 else {
-            throw RegistryValidationError.invalidSchemaVersion
-        }
-        try validateRegistryCollections(
-            projectScanRoots: projectScanRoots,
-            sourceMappings: sourceMappings,
-            checkoutObservations: checkoutObservations
-        )
-        return RegistryDocument(
+    let currentDocument: RegistryDocument
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let version = try container.decode(Int.self, forKey: .schemaVersion)
+        let claims = version == 2
+            ? try container.decode([LegacyVisibilityClaim].self, forKey: .visibilityClaims).map(\.currentClaim)
+            : []
+        currentDocument = RegistryDocument(
             schemaVersion: RegistryDocument.currentSchemaVersion,
-            projectScanRoots: projectScanRoots,
-            sourceMappings: sourceMappings,
-            checkoutObservations: checkoutObservations,
-            visibilityClaims: []
+            projectScanRoots: try container.decode([ProjectScanRootRecord].self, forKey: .projectScanRoots),
+            sourceMappings: try container.decode([String: SourceMappingRecord].self, forKey: .sourceMappings),
+            checkoutObservations: try container.decode([String: CheckoutObservation].self, forKey: .checkoutObservations),
+            managedSkills: [],
+            visibilityClaims: claims
+        )
+    }
+}
+
+private struct LegacyVisibilityClaim: Decodable {
+    private enum Level: String, Decodable {
+        case direct = "fullyExposed"
+        case indexed = "nameOnly"
+        case manualOnly = "explicitOnly"
+        case disabled = "fullyDisabled"
+
+        var currentLevel: ExposureLevel {
+            switch self {
+            case .direct: return .direct
+            case .indexed: return .indexed
+            case .manualOnly: return .manualOnly
+            case .disabled: return .disabled
+            }
+        }
+    }
+
+    let skillSourceKey: String
+    let repositoryRelativePath: String
+    let host: AgentHost
+    private let exposureLevel: Level
+
+    var currentClaim: VisibilityClaim {
+        VisibilityClaim(
+            skillSourceKey: skillSourceKey,
+            repositoryRelativePath: repositoryRelativePath,
+            host: host,
+            exposureLevel: exposureLevel.currentLevel
         )
     }
 }
@@ -82,6 +114,14 @@ struct RegistryDocument: Codable, Equatable, Sendable {
             checkoutObservations: checkoutObservations
         )
 
+        let skillsBySource = Dictionary(grouping: managedSkills, by: \.skillSourceKey)
+        guard managedSkills.allSatisfy(\.isValid),
+              skillsBySource.values.allSatisfy({
+                  Set($0.map(\.repositoryRelativePath)).count == $0.count
+              }) else {
+            throw RegistryValidationError.invalidManagedSkill
+        }
+
         let claimKeys = visibilityClaims.map(VisibilityClaimKey.init)
         guard Set(claimKeys).count == claimKeys.count,
               visibilityClaims.allSatisfy(\.isValid) else {
@@ -105,6 +145,14 @@ struct ManagedSkillRecord: Codable, Equatable, Hashable, Sendable {
     let repositoryRelativePath: String
     let upstreamCheckoutCanonicalPath: String
     let directorySlug: String
+
+    fileprivate var isValid: Bool {
+        isNormalizedSkillSourceKey(skillSourceKey) &&
+            isNormalizedRelativePath(repositoryRelativePath) &&
+            isNormalizedAbsolutePath(upstreamCheckoutCanonicalPath) &&
+            !directorySlug.isEmpty && directorySlug != "." && directorySlug != ".." &&
+            !directorySlug.contains("/") && !directorySlug.contains("\0")
+    }
 }
 
 struct VisibilityClaim: Codable, Equatable, Hashable, Sendable {
@@ -124,7 +172,7 @@ struct VisibilityClaim: Codable, Equatable, Hashable, Sendable {
     }
 }
 
-private struct VisibilityClaimKey: Hashable {
+struct VisibilityClaimKey: Hashable {
     let skillSourceKey: String
     let repositoryRelativePath: String
     let host: AgentHost
@@ -488,6 +536,7 @@ private enum RegistryValidationError: Error {
     case invalidProjectScanRoot
     case invalidSourceMapping
     case invalidCheckoutObservation
+    case invalidManagedSkill
     case invalidVisibilityClaim
 }
 
@@ -585,7 +634,7 @@ actor Persistence {
     }
 
     /// L4 IN: 首次调用固定本进程的 last-good 字节基线。
-    /// OUT: 缺文件返回正常空态；损坏文件先 quarantine；未来版本保持原位。
+    /// OUT: 缺文件返回空态；v1/v2 迁移至 v3；损坏文件转存，未来版本保持原位。
     /// FAIL: 任何不能完整理解的 Registry 均进入阻断式受限恢复模式。
     func loadRegistry() -> RegistryLoadResult {
         if let loadResult {
@@ -617,24 +666,20 @@ actor Persistence {
                 )
             }
 
-            if schemaVersion == 1 {
-                return migrateV1Registry(bytes)
-            }
-            if schemaVersion == 2 {
-                return remember(
-                    .restricted(RegistryRecovery(kind: .migrationRequired, evidenceURL: registryURL)),
-                    bytes: bytes
-                )
-            }
-            guard schemaVersion == RegistryDocument.currentSchemaVersion else {
-                throw RegistryValidationError.invalidSchemaVersion
-            }
-
             let decoder = JSONDecoder()
             decoder.dateDecodingStrategy = .iso8601
-            let document = try decoder.decode(RegistryDocument.self, from: bytes)
-            try document.validate()
-            return remember(.ready(document), bytes: bytes)
+            switch schemaVersion {
+            case 1, 2:
+                let document = try decoder.decode(LegacyRegistryDocument.self, from: bytes).currentDocument
+                try document.validate()
+                return migrateRegistry(document, fromVersion: schemaVersion, originalBytes: bytes)
+            case RegistryDocument.currentSchemaVersion:
+                let document = try decoder.decode(RegistryDocument.self, from: bytes)
+                try document.validate()
+                return remember(.ready(document), bytes: bytes)
+            default:
+                throw RegistryValidationError.invalidSchemaVersion
+            }
         } catch {
             let evidenceURL = quarantineCorruptRegistry()
             return remember(
@@ -806,22 +851,13 @@ actor Persistence {
         }
     }
 
-    // L6 DOC: repo://docs/adr/0008-app-registry-persistence-contract.md §8。
-    // FAIL: 校验失败走损坏 quarantine；外部漂移保持其字节并进入 externallyModified；备份或替换失败不发布迁移结果并进入 writeFailed。
-    private func migrateV1Registry(_ bytes: Data) -> RegistryLoadResult {
-        let document: RegistryDocument
-        do {
-            let decoder = JSONDecoder()
-            decoder.dateDecodingStrategy = .iso8601
-            document = try decoder.decode(RegistryDocumentV1.self, from: bytes).migratedToCurrentSchema()
-        } catch {
-            let evidenceURL = quarantineCorruptRegistry()
-            return remember(
-                .restricted(RegistryRecovery(kind: .corrupt, evidenceURL: evidenceURL)),
-                bytes: nil
-            )
-        }
-
+    // L6 DOC: repo://docs/adr/0012-unified-managed-projection-and-static-skill-index.md §4。
+    // FAIL: 外部漂移保留原位并进入 externallyModified；快照或替换失败进入 writeFailed。
+    private func migrateRegistry(
+        _ document: RegistryDocument,
+        fromVersion: Int,
+        originalBytes: Data
+    ) -> RegistryLoadResult {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -829,24 +865,23 @@ actor Persistence {
         do {
             migratedBytes = try encoder.encode(document)
             try ensureDirectory()
-            let backupURL = preMigrationBackupURL(fromVersion: 1)
-            try writeDurably(bytes, to: backupURL)
+            let backupURL = preMigrationBackupURL(fromVersion: fromVersion)
+            try writeDurably(originalBytes, to: backupURL)
             try writeDurably(
                 migratedBytes,
                 to: registryURL,
-                expectedDestinationBytes: bytes
+                expectedDestinationBytes: originalBytes
             )
             return remember(.ready(document), bytes: migratedBytes)
         } catch is DestinationChangedSinceRead {
-            let currentBytes = try? Data(contentsOf: registryURL)
             return remember(
                 .restricted(RegistryRecovery(kind: .externallyModified, evidenceURL: registryURL)),
-                bytes: currentBytes
+                bytes: nil
             )
         } catch {
             return remember(
                 .restricted(RegistryRecovery(kind: .writeFailed, evidenceURL: registryURL)),
-                bytes: bytes
+                bytes: originalBytes
             )
         }
     }
