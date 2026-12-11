@@ -1,16 +1,6 @@
 import Darwin
 import Foundation
 
-// L3 COORD: Reefward/Persistence/Persistence.swift
-// INPUT: Application Support 目录或测试注入目录中的 registry.json 与 audit-history.json。
-// OUTPUT: Registry v3、阻断式 RegistryRecovery 或 fail-open AuditDocument。
-// POS: Persistence 物理 owner。依赖 Foundation/Darwin 与 HostProfile canonical 值/支持矩阵，不拥有主张语义。
-// 迁移 v1/v2 保留单份原字节快照，原子替换前比对源文件。历史主张转换档位，接管记录留空。
-
-// Audit schemaVersion 当前只接受 1；Audit FIFO 上限 200。
-// Audit action 为 source-mapping / check-run / update-run；Update start 无 outcome，terminal 使用 success/cancelled/failed；
-// failed reason 只接受审计 schema 列出的九个稳定 wire code，并由测试锁定为 Runs 的同一 rawValue 集合。
-// FAIL: 缺字段、类型不符、路径/身份配对无效均走损坏 quarantine；未知未来版本绝不覆写。
 private struct RegistrySchemaHeader: Decodable {
     let schemaVersion: Int
 }
@@ -633,9 +623,6 @@ actor Persistence {
         self.beforeAtomicReplace = beforeAtomicReplace
     }
 
-    /// L4 IN: 首次调用固定本进程的 last-good 字节基线。
-    /// OUT: 缺文件返回空态；v1/v2 迁移至 v3；损坏文件转存，未来版本保持原位。
-    /// FAIL: 任何不能完整理解的 Registry 均进入阻断式受限恢复模式。
     func loadRegistry() -> RegistryLoadResult {
         if let loadResult {
             return loadResult
@@ -851,8 +838,6 @@ actor Persistence {
         }
     }
 
-    // L6 DOC: repo://docs/adr/0012-unified-managed-projection-and-static-skill-index.md §4。
-    // FAIL: 外部漂移保留原位并进入 externallyModified；快照或替换失败进入 writeFailed。
     private func migrateRegistry(
         _ document: RegistryDocument,
         fromVersion: Int,

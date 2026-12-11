@@ -1,13 +1,5 @@
 import Foundation
 
-// L3 COORD: Reefward/Identity/SkillDirectory.swift
-// POS: Identity 模块（纯函数，ADR-0009 §2）。owns 按 Skill Identity 聚合 Installation、
-//      按 Skill Source 分组目录（Variant F：来源仓库行 + 无仓库可归行）、
-//      同一 remote 多检出及其 Skill 成员清单、受管投影归因、接管和来源映射的只读呈现。
-// TEST: repo://ReefwardTests/IdentityTests.swift、repo://ReefwardTests/DiscoveryPiRootsTests.swift。
-// IN: ScanResult + 实时 Git Fact + Registry 的来源映射与接管记录。
-// OUT: SkillDirectoryContents（Skill Read Model 消费）。
-
 enum SkillDirectory {
     private struct SourceAccumulator {
         var checkoutsByPath: [String: SkillSourceCheckout] = [:]
@@ -15,9 +7,6 @@ enum SkillDirectory {
         var skillIdentitiesByCheckoutPath: [String: Set<SkillIdentity>] = [:]
     }
 
-    /// 将 Discovery Scan 聚合为 Variant F 目录。Git Fact 只决定 Source Key；
-    /// 映射只把复制 Installation 投影到既有 Skill Identity，不改变来源或检出事实。
-    /// 受管标记连接同一物理检出的 Skill，接管状态来自 Registry 记录。
     static func contents(
         from result: ScanResult,
         gitFactsByCheckoutPath: [String: CheckoutGitFacts] = [:],

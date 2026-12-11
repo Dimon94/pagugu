@@ -3,7 +3,13 @@
 不拥有：Project Scan Root、来源映射、Checkout Observation、Managed Skill Record、Visibility Claim 与审计记录的业务语义；Git、Discovery、Eligibility、宿主配置或 UI 规则。
 公开入口：Registry load/save/reset；Audit load/append/clear（`loadAuditDocument()` 损坏返回 nil，`loadAuditEvidence()` fail-open 返回空）。测试通过构造器注入临时目录。
 依赖：Foundation、Darwin，以及 HostProfile 拥有的 `AgentHost` / `ExposureLevel` canonical 值类型与 `HostVerificationStatus`；可见性主张只接受已验证宿主，不依赖 Git、扫描或 UI。AppModel 只消费 typed 结果，不解析错误字符串。
-成员：`Persistence.swift` 保存 Registry v3 / Audit v1 schema、受限恢复结果与唯一 durable 写入实现。Registry v3 持久化显式接管记录与已验证宿主的四档主张。迁移 v1/v2 时先校验原文档，再保留单份 `registry.v<版本>.pre-migration-*.json` 原字节快照。v2 主张按 repo://docs/adr/0012-unified-managed-projection-and-static-skill-index.md §4 转换，接管记录留空。仅在替换前原字节未漂移时写入 v3。漂移保留外部字节并进入 `externallyModified` 受限恢复，未来版本保持原位。Audit v1 记录以 action 区分来源映射、Check Run terminal 与 Update Run；Update started / success / cancelled / failed terminal 以同一 run ID 关联，failed reason 只接受 schema 自有的九个稳定 wire code；测试锁定该集合与 Runs 的 `UpdateRunFailureReason.rawValue` 完全一致，Persistence 不拥有分类语义。确认前失败保存 target 快照，确认后记录保存冻结计划。
+成员：`Persistence.swift` 保存 Registry 与 Audit schema、受限恢复结果与唯一 durable 写入实现。
 反模式：禁止 Registry/Audit 第二写路径、文件锁、watcher、内存 fallback、静默覆写未来版本、把派生状态或宿主文件事实写入 Registry；Audit 损坏或写失败不得阻断主动作。
 测试锚点：repo://ReefwardTests/PersistenceTests.swift、repo://ReefwardTests/RegistryV3Tests.swift。
 </module>
+
+## `Persistence.swift` 文件合同（L3）
+
+- `Persistence` 使用 Application Support 或注入目录。`loadRegistry()` 首次读取建立进程内字节基线。缺文件返回空态。schema 版本使用 JSON 整数。可读但损坏的文档转存，未来版本保持原位，两者均进入阻断式受限恢复。Registry v3 持久化显式接管记录与已验证宿主的四档主张。
+- `loadRegistry()` 校验 v1/v2 文档后调用 `migrateRegistry`。迁移后的接管记录为空，v2 档位转换见 repo://docs/adr/0012-unified-managed-projection-and-static-skill-index.md §4。先保留单份 `registry.v<版本>.pre-migration-*.json` 原字节快照，再原子替换。替换前发现外部漂移时保留外部字节并进入 `externallyModified` 受限恢复。快照或替换失败时进入 `writeFailed` 受限恢复。
+- Audit v1 按 FIFO 保留最近 200 条。记录以 action 区分来源映射、Check Run terminal 与 Update Run。Update started 无 outcome，success、cancelled、failed 为 terminal，以同一 run ID 关联。failed reason 只接受 schema 自有的九个稳定 wire code，测试锁定该集合与 Runs 的 `UpdateRunFailureReason.rawValue` 一致。确认前失败保存 target 快照，确认后记录保存冻结计划。

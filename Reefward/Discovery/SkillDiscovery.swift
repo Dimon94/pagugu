@@ -1,18 +1,6 @@
 import CryptoKit
 import Foundation
 
-// L3 COORD: Reefward/Discovery/SkillDiscovery.swift
-// POS: Discovery 模块（ADR-0009 §2）。owns Discovery Scan：遍历 Scan Root、发现入口标注、
-//      Project Scan Root denylist 与 10 层深度保险、软链接解析、Canonical Path 去重防环、
-//      SKILL.md 元数据与原文读取、Git 工作树根检测、受管标记校验与上游保活、
-//      复制投影内容指纹（确定性、fail closed）、Scan Issue。
-//      默认 Personal Skill Root 来自 HostProfile；does not own 宿主归因与冲突诊断、
-//      身份归因与指纹聚合（归 Identity）、Git 子进程（归 Git seam，#19）。
-// TEST: repo://ReefwardTests/DiscoveryTests.swift（scratch 扫描与 name 回退测试）；
-//       repo://ReefwardTests/DiscoveryPiRootsTests.swift（四宿主扫描与受管标记）。
-// IN: Personal 与 Project Scan Root 路径列表。
-// OUT: ScanResult 含 Skill、候选检出根、问题与完整度。
-
 /// Discovery Scan 的产物状态（#3 resolution §8）。
 enum ScanOutcome: Sendable {
     case complete
@@ -402,7 +390,6 @@ enum Discovery {
         return marker
     }
 
-    /// 旧安装被替换后，受管标记只补查锚定的上游 Skill。该发现只提供来源事实。
     private static func managedUpstreamSkills(
         from skills: [DiscoveredSkill],
         candidateRoots: Set<String>

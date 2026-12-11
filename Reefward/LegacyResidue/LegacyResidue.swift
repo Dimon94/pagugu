@@ -1,12 +1,6 @@
 import Darwin
 import Foundation
 
-// L3 COORD: Reefward/LegacyResidue/LegacyResidue.swift
-// INPUT: 注入的 Home 目录与旧版宿主产物。
-// OUTPUT: 只读残留报告、手动清理步骤与卸载后的剩余残留。
-// POS: 卸载只移除版本标识核实的 Pi 独占文件与腾空目录。共享配置及其备份保持原字节。
-// TEST: repo://ReefwardTests/LegacyResidueTests.swift。
-
 struct LegacyResidueReport: Equatable, Sendable {
     struct SharedConfigHint: Equatable, Sendable, Identifiable {
         let id: String
@@ -60,7 +54,6 @@ struct FileSystemLegacyResidueHandler: LegacyResidueHandling {
                     hints.append(hint(.pi, file, "无法核实旧版 Pi 配置归属。请核对文件来源，再手动处理。"))
                 }
             }
-            // 最后移除归属标识。前序文件删除失败时，下一次卸载仍能识别剩余产物。
             if verified { removablePiPaths.append(script.path) }
         }
 
