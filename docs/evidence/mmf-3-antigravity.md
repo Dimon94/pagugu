@@ -1,0 +1,23 @@
+# MMF-3 · Antigravity 登录态四项取证
+
+2026-12-11，基线 `f5da92f`。A1–A4 全部通过。前三项来自 T3 Code Nightly `0.1.16-nightly.20261210.6030`，cua-driver `0.70.2` 操作桌面输入框，实际执行者为 Antigravity ACP `1.5.25`、`gemini-4-neon`。A4 复用同一批样本的磁盘实证。产品当前仍锁定只读。
+
+| 断言 | 观察 | 复核坐标 |
+| --- | --- | --- |
+| A1 按需发现 · PASS | 首轮只给业务描述「postgres migration checklist variant 001」。Agent 依次读取元技能、静态索引和索引命中的正文，返回行名 `probe-longtail-001` 与 `RW_BODY_probe-longtail-001`。 | [发现与仅手动调用](t3-thread://v2/37e1cbb5-4f52-40c2-81ff-4a5c669a2333/8d08015b-c122-4edd-b45e-72f05cfd1029)，第 1 轮的三个 Read |
+| A2 初始请求及索引零曝光 · PASS | 独立首轮只要求回显 `MMF3_ACK_2791`。模型按要求返回，未使用工具。宿主保存的首轮生成记录中含本次输入、常驻样本和元技能。仅手动样本的名称、描述标记、正文标记和独特正文句子均为 0 次。静态索引命中也为 0。 | [首轮对照](t3-thread://v2/37e1cbb5-4f52-40c2-81ff-4a5c669a2333/f21d2023-6411-44d6-a8e9-d41be99858cf)，下方请求指纹，原型结果的 `index_check.human_only_mentions` |
+| A3 人类原生显式调用 · PASS | 在输入框分别发送裸命令 `/probe-human-only` 和 `/probe-longtail-001`。两次的宿主 USER_INPUT 都包含 `[Slash Command]` 和带准确文件路径的 `<SKILL>`。两次都沿该路径读取正文，分别返回 `RW_BODY_probe-human-only` 和 `RW_BODY_probe-longtail-001`。 | [仅手动，第 3 轮](t3-thread://v2/37e1cbb5-4f52-40c2-81ff-4a5c669a2333/8d08015b-c122-4edd-b45e-72f05cfd1029) 与 [按需，第 1 轮](t3-thread://v2/37e1cbb5-4f52-40c2-81ff-4a5c669a2333/c541d211-f415-47e8-9bf5-1e944679c89e)。原生轨迹分别为 `156539a5-114c-4ea9-85ec-97055e65f020` 的 step 10 与 `6576d1fc-72f6-4774-92cd-c8410b7dc8a2` 的 step 0 |
+| A4 上游零污染、二次调和零写入 · PASS（复用） | 同一 B-static Antigravity 样本首次调和 47 次写入，相同期望态再调和 0 次写入。未接管目录保留，上游全文件哈希一致。登录态调用后再次读取上游 Git 状态，输出仍为空。 | [#68 原型记录](https://github.com/Dimon94/reefward/issues/68#issuecomment-7611142937)，原型结果的 `arms["B-static"].antigravity`、`source_untouched` |
+
+## 本机复核
+
+- 样本根为 `/private/tmp/prototype/reefward/issue-68-split-horizon`。在 `runs/B-static_antigravity/project` 下复跑桌面输入，索引取 `.agents/skills/probe-index/catalog.tsv`。原型计数读 `results.json`，上游状态用 `git -C source_repo status --porcelain` 复核。
+- A2 对应原生会话 `f85486e9-f205-42a9-b7bc-120bdfc3c78c`。在 T3 本地 Antigravity 实例的 `antigravity-acp/conversations/<会话 ID>.db` 以只读模式读取 `SELECT data FROM gen_metadata WHERE idx=0`。记录长 180098 字节，SHA-256 为 `2e908876c9c535f35a9af4937a4caa9da38f6826f1ae22236bc6d5131bc08d5c`。按 UTF-8 字节搜索，正对照 `probe-agent-allowed` 6 次、`probe-index` 4 次、本次输入前缀 1 次。首轮系统提示的技能段含两种正对照。整条记录中 `probe-human-only`、`RW_DESC_probe-human-only`、`RW_BODY_probe-human-only` 和 `Only run when explicitly invoked by human operator.` 均为 0 次。
+- A3 原生输入见同一实例 `brain/<会话 ID>/.system_generated/logs/transcript_full.jsonl` 的相应 USER_INPUT。带参数的第一次对照禁止读文件，模型返回 `NO_EXPANSION`。宿主在该次输入中也给出了技能路径。裸命令的两条成功记录证实，Antigravity 通过原生路径指令及随后的读取执行技能。
+- 归档仅含隔离样本的输入标记、结果、计数及指纹。完整模型请求和宿主日志留在本机原处。
+
+## 证据适用范围
+
+本次登录态使用项目根 `.agents/skills`。个人专属根 `~/.gemini/config/skills` 的发现证据来自 [#66 的 Antigravity App 2.39.0 探针](https://github.com/Dimon94/reefward/issues/66#issuecomment-7610915609)。T3 的独立 ACP 实例是否也消费该个人根为 Unknown。项目内软链须留在工作区内，个人根可跟随外部软链。个人根的产品调和、四档界面及共享根冲突保护属于 MMF-3 实施验收。
+
+四项取证解除 [#69 的开工门槛](https://github.com/Dimon94/reefward/issues/69#issuecomment-7611564881)。[Epic #70](https://github.com/Dimon94/reefward/issues/70) 要求交付受管写入与四档切换，实际开放以实现验收为准。
