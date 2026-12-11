@@ -9,6 +9,7 @@ enum AppRun: Equatable, Sendable {
     case updateAwaitingConfirmation
     case updateExecuting
     case updateCancelling
+    case projectionSync
 
     var disabledReason: String {
         switch self {
@@ -22,6 +23,8 @@ enum AppRun: Equatable, Sendable {
             return "更新正在执行。请等待执行完成。"
         case .updateCancelling:
             return "正在取消更新。请等待当前操作完成。"
+        case .projectionSync:
+            return "正在调和受管技能。请等待同步完成。"
         }
     }
 }
@@ -68,6 +71,16 @@ final class AppModel: ObservableObject {
     @Published private(set) var activeRun: AppRun?
     @Published private(set) var updateResult: UpdateResult?
     @Published private(set) var updateRefreshFailure: UpdateRefreshFailure?
+    @Published var searchQuery = ""
+    @Published private(set) var pendingTakeoverPreview: TakeoverPreview?
+    @Published private(set) var projectionConflicts: [HostProjectionConflict] = []
+    @Published private(set) var projectionError: String?
+    @Published private(set) var legacyResidueReport = LegacyResidueReport(
+        hasRemovablePiArtifacts: false, removablePiPaths: [],
+        unrecognizedPiExtensionPath: nil, sharedConfigHints: []
+    )
+    @Published private(set) var legacyResidueError: String?
+    private(set) var reconciliationWriteOperationsCount: Int?
     /// 审计历史投影。只服务「最近活动」呈现；永不参与裁决、freshness 或执行许可。
     @Published private(set) var auditHistory = AuditHistoryProjection(isUnavailable: false, items: [])
     /// Registry 重置成功后的 quarantine 备份路径（一次性呈现）。
@@ -79,6 +92,9 @@ final class AppModel: ObservableObject {
     // MARK: - 内部依赖（构造注入）
 
     private let personalRoots: [String]
+    private let homeDirectory: URL
+    private let projectionReconciler: any ProjectionReconciling
+    private let legacyResidue: any LegacyResidueHandling
     private let registry: AppRegistry
     private let registryResetter: any RegistryResetting
     private let audit: AuditEvidence
@@ -92,15 +108,22 @@ final class AppModel: ObservableObject {
     private var checkoutPathsRequiringNewCheck: Set<String> = []
 
     init(
-        personalRoots: [String] = Discovery.personalSkillRoots,
+        personalRoots: [String]? = nil,
+        homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser,
         persistence: Persistence = .live,
         gitInspector: any GitInspecting = GitClient(),
         gitExecutor: any GitExecuting = GitClient(),
         registryResetter: (any RegistryResetting)? = nil,
+        projectionReconciler: any ProjectionReconciling = FileSystemProjectionReconciler(),
+        legacyResidue: any LegacyResidueHandling = FileSystemLegacyResidueHandler(),
         terminateApplication: @escaping () -> Void = {}
     ) {
+        let personalRoots = personalRoots ?? HostProfiles.personalSkillRoots(homeDirectory: homeDirectory)
         let registry = AppRegistry(persistence: persistence, personalRoots: personalRoots)
         self.personalRoots = personalRoots
+        self.homeDirectory = homeDirectory
+        self.projectionReconciler = projectionReconciler
+        self.legacyResidue = legacyResidue
         self.registry = registry
         self.registryResetter = registryResetter ?? registry
         self.audit = AuditEvidence(persistence: persistence)
@@ -113,28 +136,46 @@ final class AppModel: ObservableObject {
 
     /// 先载 Registry 与 Audit。Registry 受限恢复时阻断全部业务；Audit 损坏 fail-open。
     func start() async {
+        guard activeRun == nil else { return }
+        activeRun = .projectionSync
+        defer { activeRun = nil }
+        legacyResidueReport = legacyResidue.inspect(homeDirectory: homeDirectory)
         switch await registry.load() {
         case .ready:
             registryRecovery = nil
+            await publishDiscovery(projectionRefresh: .reconcile)
             registryReady = true
-            await publishDiscovery()
         case .restricted(let recovery):
             registryRecovery = recovery
             registryReady = false
             readModel = .empty()
             checkScope = []
+            pendingTakeoverPreview = nil
             pendingUpdatePlan = nil
-            activeRun = nil
         }
         auditHistory = await audit.history()
     }
 
-    private func publishDiscovery(updateRunFacts: CheckoutGitFacts? = nil) async {
+    private enum ProjectionRefresh {
+        case reconcile
+        case takeover(TakeoverPreview)
+    }
+
+    private func publishDiscovery(
+        updateRunFacts: CheckoutGitFacts? = nil,
+        projectionRefresh: ProjectionRefresh? = nil
+    ) async {
+        let managedRecords = await registry.managedSkills()
+        let claims = await registry.visibilityClaims()
+        let desired = DesiredManagedSkill.fromRegistry(records: managedRecords, claims: claims)
+        if let projectionRefresh {
+            synchronizeProjections(desired, refresh: projectionRefresh)
+        }
         let projectScanRoots = await registry.projectScanRoots()
         let scanResult = Discovery.scanAll(
             personalRoots: personalRoots,
             projectRoots: projectScanRoots.filter(\.passesGuardrails).map(\.canonicalPath)
-        )
+        ).includingManagedUpstreams(desired)
         let checkoutPaths = scanResult.candidateSourceRoots
             .union(scanResult.skills.compactMap(\.repositoryRootPath))
             .sorted()
@@ -147,7 +188,8 @@ final class AppModel: ObservableObject {
         let contents = SkillDirectory.contents(
             from: scanResult,
             gitFactsByCheckoutPath: factsByCheckoutPath,
-            mappings: mappings
+            mappings: mappings,
+            managedRecords: managedRecords
         )
         if let updateRunFacts,
            let source = contents.sources.first(where: { source in
@@ -234,7 +276,25 @@ final class AppModel: ObservableObject {
             issues: scanResult.issues,
             scanOutcome: scanResult.outcome,
             projectScanRoots: projectScanRoots,
-            checkoutCardsBySource: checkoutCardsBySource
+            checkoutCardsBySource: checkoutCardsBySource,
+            managedSkills: desired.map { skill in
+                let sources = contents.sources.first { $0.id == skill.identity.sourceKey }
+                let entry = sources?.skills(atCheckoutCanonicalPath: skill.upstreamCheckoutCanonicalPath)
+                    .first { $0.id == skill.identity }
+                return ManagedSkillReadModel(
+                    id: skill.identity,
+                    upstreamSkillCanonicalPath: skill.upstreamSkillCanonicalPath,
+                    displayName: entry?.displayName ?? skill.directorySlug,
+                    isUpstreamAvailable: entry != nil,
+                    levelsByHost: skill.levelsByHost,
+                    conflicts: projectionConflicts.filter { $0.skillIdentity == skill.identity }
+                )
+            },
+            visibilityClaims: claims,
+            descriptionsByPath: Dictionary(
+                scanResult.skills.map { ($0.canonicalPath, $0.description) },
+                uniquingKeysWith: { first, _ in first }
+            )
         )
         checkScope = contents.sources.flatMap { source in
             source.checkouts.compactMap { checkout in
@@ -249,8 +309,156 @@ final class AppModel: ObservableObject {
 
     /// 用户请求重新扫描。
     func rescan() async {
-        guard registryReady, registryRecovery == nil else { return }
-        await publishDiscovery()
+        guard registryReady, activeRun == nil else { return }
+        activeRun = .projectionSync
+        defer { activeRun = nil }
+        legacyResidueReport = legacyResidue.inspect(homeDirectory: homeDirectory)
+        await publishDiscovery(projectionRefresh: .reconcile)
+    }
+
+    func requestTakeover(for skillIdentity: SkillIdentity, initialLevel: ExposureLevel? = nil) {
+        guard registryReady, activeRun == nil else { return }
+        pendingTakeoverPreview = nil
+        projectionError = nil
+        guard readModel.canRequestTakeover(for: skillIdentity),
+              let entry = readModel.skillEntry(for: skillIdentity) else { return }
+        do {
+            let preview = try projectionReconciler.previewTakeover(
+                entry: entry, existingClaims: readModel.visibilityClaims(for: skillIdentity),
+                homeDirectory: homeDirectory
+            )
+            pendingTakeoverPreview = initialLevel.map(preview.withInitialLevel) ?? preview
+        } catch {
+            projectionError = error.localizedDescription
+        }
+    }
+
+    func cancelTakeover() {
+        pendingTakeoverPreview = nil
+    }
+
+    func confirmTakeover() async {
+        guard registryReady, activeRun == nil, let preview = pendingTakeoverPreview else { return }
+        activeRun = .projectionSync
+        defer { activeRun = nil }
+        pendingTakeoverPreview = nil
+
+        let identity = preview.skillIdentity
+        let record = ManagedSkillRecord(
+            skillSourceKey: identity.sourceKey.registryValue,
+            repositoryRelativePath: identity.repositoryRelativePath,
+            upstreamCheckoutCanonicalPath: preview.upstreamCheckoutCanonicalPath,
+            directorySlug: preview.directorySlug
+        )
+        do {
+            try await registry.upsertManagedSkill(
+                record, initialClaims: makeClaims(preview.targetLevelsByHost, for: identity)
+            )
+            await publishDiscovery(projectionRefresh: .takeover(preview))
+        } catch {
+            publishProjectionRegistryError(error)
+        }
+    }
+
+    func setExposureLevel(_ level: ExposureLevel, for skillIdentity: SkillIdentity, host: AgentHost) async -> Bool {
+        guard HostProfiles.all.contains(where: { $0.host == host && $0.verificationStatus.isWritable })
+        else { return false }
+        return await setExposureLevels([host: level], for: skillIdentity)
+    }
+
+    func setExposureLevelForAllVerifiedHosts(_ level: ExposureLevel, for skillIdentity: SkillIdentity) async -> Bool {
+        let levels = Dictionary(uniqueKeysWithValues: HostProfiles.all.compactMap {
+            $0.verificationStatus.isWritable ? ($0.host, level) : nil
+        })
+        return await setExposureLevels(levels, for: skillIdentity)
+    }
+
+    func toggleVerifiedHost(_ host: AgentHost, for skillIdentity: SkillIdentity) async -> Bool {
+        let level: ExposureLevel = readModel.managedSkill(for: skillIdentity)?.levelsByHost[host] == .disabled
+            ? .defaultManaged : .disabled
+        return await setExposureLevel(level, for: skillIdentity, host: host)
+    }
+
+    private func setExposureLevels(_ levels: [AgentHost: ExposureLevel], for identity: SkillIdentity) async -> Bool {
+        guard registryReady, activeRun == nil,
+              let skill = readModel.managedSkill(for: identity), skill.isUpstreamAvailable else { return false }
+        activeRun = .projectionSync
+        defer { activeRun = nil }
+        do {
+            let changedLevels = levels.filter { skill.levelsByHost[$0.key] != $0.value }
+            if !changedLevels.isEmpty {
+                try await registry.setVisibilityClaims(makeClaims(changedLevels, for: identity))
+            }
+            await publishDiscovery(projectionRefresh: .reconcile)
+            return projectionError == nil && !projectionConflicts.contains {
+                $0.skillIdentity == identity && levels[$0.host] != nil
+            }
+        } catch {
+            publishProjectionRegistryError(error)
+            return false
+        }
+    }
+
+    func uninstallLegacyPiExtension() async -> Bool {
+        guard registryReady, legacyResidueReport.hasRemovablePiArtifacts else { return false }
+        do {
+            legacyResidueReport = try legacyResidue.uninstallLegacyPiArtifacts(homeDirectory: homeDirectory)
+            legacyResidueError = nil
+            return true
+        } catch {
+            legacyResidueReport = legacyResidue.inspect(homeDirectory: homeDirectory)
+            legacyResidueError = error.localizedDescription
+            return false
+        }
+    }
+
+    private func makeClaims(_ levels: [AgentHost: ExposureLevel], for identity: SkillIdentity) -> [VisibilityClaim] {
+        levels.sorted { $0.key < $1.key }.map { host, level in
+            VisibilityClaim(
+                skillSourceKey: identity.sourceKey.registryValue,
+                repositoryRelativePath: identity.repositoryRelativePath,
+                host: host, exposureLevel: level
+            )
+        }
+    }
+
+    private func synchronizeProjections(_ desired: [DesiredManagedSkill], refresh: ProjectionRefresh) {
+        projectionError = nil
+        projectionConflicts = []
+        reconciliationWriteOperationsCount = 0
+        guard !desired.isEmpty else { return }
+        do {
+            let report: ReconciliationReport
+            switch refresh {
+            case .reconcile:
+                report = try projectionReconciler.reconcile(desiredSkills: desired, homeDirectory: homeDirectory)
+            case .takeover(let preview):
+                report = try projectionReconciler.executeTakeover(
+                    preview: preview, desiredSkills: desired, homeDirectory: homeDirectory
+                )
+            }
+            projectionConflicts = report.conflicts
+            reconciliationWriteOperationsCount = report.writeOperationsCount
+        } catch {
+            reconciliationWriteOperationsCount = nil
+            projectionError = "无法完成调和同步。\(error.localizedDescription) 请处理问题后重新扫描。"
+        }
+    }
+
+    private func publishProjectionRegistryError(_ error: Error) {
+        guard let error = error as? PersistenceError else {
+            projectionError = error.localizedDescription
+            return
+        }
+        projectionError = ProjectScanRootError.persistence(error).reason
+        switch error {
+        case .externallyModified(let recovery), .recoveryRequired(let recovery):
+            registryRecovery = recovery
+            registryReady = false
+            readModel = .empty()
+        default:
+            break
+        }
     }
 
     var canStartCheckRun: Bool {
@@ -444,7 +652,7 @@ final class AppModel: ObservableObject {
                 checkoutPath: success.plan.checkoutCanonicalPath,
                 targetSHA: success.plan.targetSHA
             )
-            await publishDiscovery(updateRunFacts: success.postVerificationFacts)
+            await publishDiscovery(updateRunFacts: success.postVerificationFacts, projectionRefresh: .reconcile)
             switch readModel.scanOutcome {
             case .complete:
                 updateRefreshFailure = nil
