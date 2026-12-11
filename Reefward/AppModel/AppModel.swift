@@ -55,6 +55,12 @@ protocol RegistryResetting: Sendable {
 
 extension AppRegistry: RegistryResetting {}
 
+struct ExposureChangePreview {
+    let identity: SkillIdentity
+    let levels: [AgentHost: ExposureLevel]
+    let discoveryRule: DiscoveryRuleImpact
+}
+
 @MainActor
 final class AppModel: ObservableObject {
 
@@ -73,6 +79,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var updateRefreshFailure: UpdateRefreshFailure?
     @Published var searchQuery = ""
     @Published private(set) var pendingTakeoverPreview: TakeoverPreview?
+    @Published private(set) var pendingExposureChange: ExposureChangePreview?
     @Published private(set) var projectionConflicts: [HostProjectionConflict] = []
     @Published private(set) var projectionError: String?
     @Published private(set) var legacyResidueReport = LegacyResidueReport(
@@ -152,6 +159,7 @@ final class AppModel: ObservableObject {
             readModel = .empty()
             checkScope = []
             pendingTakeoverPreview = nil
+            pendingExposureChange = nil
             pendingUpdatePlan = nil
         }
         auditHistory = await audit.history()
@@ -389,6 +397,7 @@ final class AppModel: ObservableObject {
     func requestTakeover(for skillIdentity: SkillIdentity, initialLevel: ExposureLevel? = nil) {
         guard registryReady, activeRun == nil else { return }
         pendingTakeoverPreview = nil
+        pendingExposureChange = nil
         projectionError = nil
         guard readModel.canRequestTakeover(for: skillIdentity),
               let entry = readModel.skillEntry(for: skillIdentity) else { return }
@@ -405,6 +414,10 @@ final class AppModel: ObservableObject {
 
     func cancelTakeover() {
         pendingTakeoverPreview = nil
+    }
+
+    var takeoverDiscoveryRuleImpact: DiscoveryRuleImpact? {
+        pendingTakeoverPreview.flatMap { firstDiscoveryRule(for: $0.targetLevelsByHost) }
     }
 
     func confirmTakeover() async {
@@ -445,12 +458,50 @@ final class AppModel: ObservableObject {
     }
 
     func toggleVerifiedHost(_ host: AgentHost, for skillIdentity: SkillIdentity) async -> Bool {
-        let level: ExposureLevel = readModel.managedSkill(for: skillIdentity)?.levelsByHost[host] == .disabled
-            ? .defaultManaged : .disabled
+        let current = readModel.managedSkill(for: skillIdentity)?.levelsByHost[host]
+        let level: ExposureLevel = current == nil || current == .disabled ? .defaultManaged : .disabled
         return await setExposureLevel(level, for: skillIdentity, host: host)
     }
 
+    func cancelExposureChange() {
+        pendingExposureChange = nil
+    }
+
+    @discardableResult
+    func confirmExposureChange() async -> Bool {
+        guard activeRun == nil, let preview = pendingExposureChange else { return false }
+        pendingExposureChange = nil
+        return await applyExposureLevels(preview.levels, for: preview.identity)
+    }
+
     private func setExposureLevels(_ levels: [AgentHost: ExposureLevel], for identity: SkillIdentity) async -> Bool {
+        guard registryReady, activeRun == nil, readModel.managedSkill(for: identity)?.isUpstreamAvailable == true
+        else { return false }
+        pendingTakeoverPreview = nil
+        pendingExposureChange = nil
+        if let impact = firstDiscoveryRule(for: levels) {
+            pendingExposureChange = ExposureChangePreview(identity: identity, levels: levels, discoveryRule: impact)
+            return false
+        }
+        return await applyExposureLevels(levels, for: identity)
+    }
+
+    private func firstDiscoveryRule(for levels: [AgentHost: ExposureLevel]) -> DiscoveryRuleImpact? {
+        guard let profile = HostProfiles.all.first(where: {
+            $0.discoveryRuleRelativePath != nil && levels[$0.host] == .indexed
+        }), !readModel.managedSkills.contains(where: { $0.levelsByHost[profile.host] == .indexed })
+        else { return nil }
+        return DiscoveryRuleImpact(profile: profile, home: homeDirectory)
+    }
+
+    func inspectAntigravityRequest(at capture: URL) async -> AntigravityRequestObservation? {
+        guard let impact = DiscoveryRuleImpact(profile: HostProfiles.antigravity, home: homeDirectory) else { return nil }
+        return await Task.detached(priority: .userInitiated) {
+            AntigravityRequestObservation.read(from: capture, rule: impact.instruction)
+        }.value
+    }
+
+    private func applyExposureLevels(_ levels: [AgentHost: ExposureLevel], for identity: SkillIdentity) async -> Bool {
         guard registryReady, activeRun == nil,
               let skill = readModel.managedSkill(for: identity), skill.isUpstreamAvailable else { return false }
         activeRun = .projectionSync

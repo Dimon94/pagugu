@@ -1,7 +1,7 @@
 # ManagedProjection 模块合同（L2）
 
 - `ProjectionReconciling` 提供只读接管预览、确认接管、调和同步和逐宿主索引诊断。生产入口由 `FileSystemProjectionReconciler` 实现。HostProfile 决定写入资格，调用方传入完整的接管期望态和逐宿主技能索引模式。
-- 上游检出只读。调和只增删改本宿主的同身份受管投影和归属明确的索引。接管先完成投影和索引，再移除预览中确认且仍指向同一上游的个人根软链接。
+- 上游检出只读。调和只增删改本宿主的同身份受管投影和归属明确的索引。接管先完成投影、索引和适用的个人短规则，再移除预览中确认且仍指向同一上游的个人根软链接。
 - 按需搜索与仅手动同时生成 frontmatter 和逐技能 `agents/openai.yaml` 隔离标记。两种索引模式共用合格的按需搜索行。上游来源无法确认时，仅沿用仍有按需搜索主张且对应投影归属已核实的旧行。
 - 约束见 repo://docs/adr/0012-unified-managed-projection-and-static-skill-index.md。验收入口见 repo://ReefwardTests/SkillIndexProjectionTests.swift 与 repo://ReefwardTests/ManagedProjectionTests.swift。
 
@@ -10,9 +10,13 @@
 - `ManagedProjection.swift` 定义接管、调和和检查入口及冲突报告。调和、确认接管都接收 `[AgentHost: SkillIndexMode]`，缺省的宿主项使用 `.catalog`。诊断动作以 `limitingTo` 限定目标专属根，其余宿主和共享旧链接留给完整调和。
 - `ProjectionDisk.swift` 按目标标记和实际上游来源键裁决写入。同路径接管复核旧链接后原子交换。共享根只移除已确认且身份未变的旧链接。索引移除仅作用于当前宿主拥有的目录。相同文件字节、链接目标和目录成员对应零写入。
 - `SkillIndex.swift` 生成固定元技能名称与描述，按模式写出三列 `catalog.tsv` 或 `index.json`，原样写入合格的技能路径。诊断返回所选模式与磁盘实际模式、状态、CLI 健康、条数及分层估算。
+- `DiscoveryRule.swift` 从宿主档案派生规则路径和固定指引，按成对标记维护 Reefward 归属段。
 - `SkillIndexRow.swift` 定义 App 与内置查询工具共用的索引行。CLI 进程合同见 repo://Reefward/CLI/AGENTS.md。
 
-## 索引合同（L4–L6）
+## 索引与个人规则合同（L4–L6）
+
+- 规则写入跟随 Antigravity 的按需条目。先生成可用索引，再写个人规则。当前规则有外链、受管段变动或归属不明时，报告实际规则路径的冲突，保留旧链接。
+- 调和保留段外原字节及文件元数据，包括属主、属组、权限、ACL 与扩展属性。原子替换前从已打开的原文件复制元数据，并核对文件身份和变化时间。复制失败时保留原文件。追加时记录用户正文末尾的换行数。撤销完整标记段时，只清理仍存在的受管分隔换行。早期标记缺少计数时保留段前换行。无标记而存在相同指引时报告归属冲突。相同内容返回零写入。只有短段独占且带 Reefward 创建标记的规则文件才删除，用户的空文件保留。
 
 - 不能原样写入两种格式的技能路径只触发该技能的冲突。其余合格行照常生成。
 - `inspectIndex(for:requested:expectsIndex:homeDirectory:)` 只检查 Home 内本宿主的索引、入口与当前 App 的 helper。缺失索引目录且仍有已接管的按需主张时，返回不可用及修复说明，条数和预算为未知。缺失目录且无此类主张时，返回未生成和零。文件系统阻止归属检查时抛出错误。

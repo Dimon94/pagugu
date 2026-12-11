@@ -79,6 +79,7 @@ struct HostProfile: Hashable, Sendable {
     let projectRootRelativePaths: [String]
     let nameCollisionRule: NameCollisionRule
     let verificationStatus: HostVerificationStatus
+    let discoveryRuleRelativePath: String?
 
     fileprivate func containsSkill(at path: String, scope: HostSkillScope) -> Bool {
         let supportedRoots = scope == .personal
@@ -98,7 +99,8 @@ enum HostProfiles {
         personalRootRelativePaths: [".claude/skills"],
         projectRootRelativePaths: [".claude/skills"],
         nameCollisionRule: .personalShadowsProject,
-        verificationStatus: .verified(managedTargetRootRelativePath: ".claude/skills")
+        verificationStatus: .verified(managedTargetRootRelativePath: ".claude/skills"),
+        discoveryRuleRelativePath: nil
     )
 
     static let codex = HostProfile(
@@ -106,7 +108,8 @@ enum HostProfiles {
         personalRootRelativePaths: [".agents/skills", ".codex/skills"],
         projectRootRelativePaths: [".agents/skills"],
         nameCollisionRule: .ambiguousCoexistence,
-        verificationStatus: .verified(managedTargetRootRelativePath: ".codex/skills")
+        verificationStatus: .verified(managedTargetRootRelativePath: ".codex/skills"),
+        discoveryRuleRelativePath: nil
     )
 
     static let pi = HostProfile(
@@ -114,7 +117,8 @@ enum HostProfiles {
         personalRootRelativePaths: [".pi/agent/skills", ".agents/skills"],
         projectRootRelativePaths: [],
         nameCollisionRule: .ambiguousCoexistence,
-        verificationStatus: .verified(managedTargetRootRelativePath: ".pi/agent/skills")
+        verificationStatus: .verified(managedTargetRootRelativePath: ".pi/agent/skills"),
+        discoveryRuleRelativePath: nil
     )
 
     static let antigravity = HostProfile(
@@ -122,7 +126,8 @@ enum HostProfiles {
         personalRootRelativePaths: [".gemini/config/skills", ".agents/skills"],
         projectRootRelativePaths: [".agents/skills"],
         nameCollisionRule: .ambiguousCoexistence,
-        verificationStatus: .unverified(lockReason: "运行时未证实 — 已锁定只读")
+        verificationStatus: .verified(managedTargetRootRelativePath: ".gemini/config/skills"),
+        discoveryRuleRelativePath: ".gemini/GEMINI.md"
     )
 
     static let all: [HostProfile] = [claudeCode, codex, pi, antigravity]

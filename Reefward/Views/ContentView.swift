@@ -140,8 +140,17 @@ struct ContentView: View {
 }
 
 private struct SkillIndexSheet: View {
+    private struct RequestSelection {
+        let id = UUID()
+        let file: URL
+    }
+
     @ObservedObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
+    @State private var showsRequestImporter = false
+    @State private var requestSelection: RequestSelection?
+    @State private var isReadingRequest = false
+    @State private var requestObservation: AntigravityRequestObservation?
 
     var body: some View {
         VStack(alignment: .leading, spacing: DesignTokens.Space.section) {
@@ -165,6 +174,20 @@ private struct SkillIndexSheet: View {
         .padding(DesignTokens.Space.sheetPadding)
         .frame(width: 630, height: 495)
         .task { await model.refreshIndexHealth() }
+        .fileImporter(isPresented: $showsRequestImporter, allowedContentTypes: [.data]) { result in
+            if case .success(let url) = result { requestSelection = RequestSelection(file: url) }
+        }
+        .task(id: requestSelection?.id) {
+            guard let capture = requestSelection?.file else { return }
+            isReadingRequest = true
+            requestObservation = nil
+            let scoped = capture.startAccessingSecurityScopedResource()
+            defer { if scoped { capture.stopAccessingSecurityScopedResource() } }
+            let observation = await model.inspectAntigravityRequest(at: capture)
+            guard !Task.isCancelled else { return }
+            requestObservation = observation
+            isReadingRequest = false
+        }
     }
 
     @ViewBuilder
@@ -173,7 +196,9 @@ private struct SkillIndexSheet: View {
             HStack {
                 Text(host.displayName).font(DesignTokens.Fonts.heading)
                 Spacer()
-                if host != .antigravity {
+                if case .locked = health.state {
+                    EmptyView()
+                } else {
                     Text("已选 " + modeName(health.requestedMode)).foregroundStyle(.secondary)
                 }
             }
@@ -208,8 +233,35 @@ private struct SkillIndexSheet: View {
                 }
                 .disabled(model.activeRun != nil || !model.registryReady)
             }
+            if host == .antigravity {
+                antigravityRequest
+            }
         }
         .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var antigravityRequest: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Space.row) {
+            Text("宿主请求观测").font(DesignTokens.Fonts.heading)
+            if let observation = requestObservation {
+                Text(observation.rulePresent ? "个人短规则已进入请求" : "个人短规则未进入请求")
+                switch observation.indexStatus {
+                case .included: Text("普通索引已进入技能段")
+                case .trimmed: Text("普通索引已被预算裁剪")
+                case .notListed: Text("普通索引未列入技能段")
+                }
+                if let time = observation.requestedAt {
+                    Text("请求时间 \(time.formatted(date: .abbreviated, time: .standard))")
+                } else {
+                    Text("请求时间未知")
+                }
+                Text("\(observation.source.path) · 请求 \(observation.requestIndex)").textSelection(.enabled)
+            } else {
+                Text(isReadingRequest ? "正在读取所选请求…" : "尚无宿主观测").foregroundStyle(.secondary)
+            }
+            Button("选择 Antigravity 会话记录…") { showsRequestImporter = true }
+                .disabled(isReadingRequest)
+        }
     }
 
     private func modeName(_ mode: SkillIndexMode) -> String {

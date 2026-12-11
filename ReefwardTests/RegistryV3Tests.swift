@@ -124,35 +124,18 @@ final class RegistryV3Tests: XCTestCase {
             claim("beta", .claude, .direct), claim("gamma", .codex, .manualOnly), claim("delta", .codex, .disabled),
         ]))
 
-        let before = try Data(contentsOf: registryURL)
-        let forbidden = RegistryDocument(
-            schemaVersion: 3,
-            projectScanRoots: [],
-            sourceMappings: [:],
-            checkoutObservations: [:],
-            managedSkills: records,
-            visibilityClaims: [claim("alpha", .antigravity, .direct)]
-        )
-        do {
-            try await persistence.saveRegistry(forbidden)
-            XCTFail("Antigravity 主张不能保存")
-        } catch {
-            XCTAssertEqual(error as? PersistenceError, .invalidDocument)
-        }
-        do {
-            try await registry.setVisibilityClaims([claim("alpha", .claude, .disabled),
-                                                    claim("alpha", .antigravity, .direct)])
-            XCTFail("含 Antigravity 的批量改档不能部分保存")
-        } catch {
-            XCTAssertEqual(error as? PersistenceError, .invalidDocument)
-        }
-        let claimsAfterFailure = await registry.visibilityClaims()
-        XCTAssertEqual(claimsAfterFailure, claims)
-        XCTAssertEqual(try Data(contentsOf: registryURL), before)
+        try await reopened.setVisibilityClaims([claim("alpha", .antigravity, .indexed)])
+        try await reopened.setIndexMode(.cliTop5, for: .antigravity)
+        let upgraded = AppRegistry(persistence: Persistence(directoryURL: directory))
+        _ = await upgraded.load()
+        let upgradedClaims = await upgraded.visibilityClaims()
+        let upgradedMode = await upgraded.indexMode(for: .antigravity)
+        XCTAssertEqual(Set(upgradedClaims), Set(claims + [claim("alpha", .antigravity, .indexed)]))
+        XCTAssertEqual(upgradedMode, .cliTop5)
     }
 
     func testInvalidIndexPreferencesRequireRecovery() async throws {
-        for invalid in [#"{"antigravity":"cliTop5"}"#, #"{"unknown":"catalog"}"#, #"{"pi":"bad"}"#, "null"] {
+        for invalid in [#"{"unknown":"catalog"}"#, #"{"pi":"bad"}"#, "null"] {
             let directory = try temporaryDirectory()
             let bytes = Data("""
             {"schemaVersion":3,"projectScanRoots":[],"sourceMappings":{},"checkoutObservations":{},
