@@ -1,4 +1,5 @@
 import Foundation
+import UniformTypeIdentifiers
 
 // L3 COORD: Reefward/AppModel/SkillReadModel.swift
 
@@ -18,6 +19,9 @@ struct SkillReadModel: Sendable {
     let scanOutcome: ScanOutcome
     /// Project Scan Root 主张的按序实时投影。
     let projectScanRoots: [ProjectScanRoot]
+    let managedSkills: [ManagedSkillReadModel]
+    private let visibilityClaims: [VisibilityClaim]
+    private let descriptionsByPath: [String: String]
     /// 按 Skill Source Key 保存逐检出卡片；卡片只投影实时事实与纯函数裁决。
     private let checkoutCardsBySource: [SkillSourceKey: [CheckoutCardReadModel]]
     /// 按 Skill/来源不明条目保存同名共存组徽标与逐宿主诊断。
@@ -46,7 +50,10 @@ struct SkillReadModel: Sendable {
         issues: [ScanIssue],
         scanOutcome: ScanOutcome,
         projectScanRoots: [ProjectScanRoot] = [],
-        checkoutCardsBySource: [SkillSourceKey: [CheckoutCardReadModel]] = [:]
+        checkoutCardsBySource: [SkillSourceKey: [CheckoutCardReadModel]] = [:],
+        managedSkills: [ManagedSkillReadModel] = [],
+        visibilityClaims: [VisibilityClaim] = [],
+        descriptionsByPath: [String: String] = [:]
     ) {
         self.sources = sources
         self.unattributedInstallations = unattributedInstallations
@@ -56,11 +63,15 @@ struct SkillReadModel: Sendable {
         self.scanOutcome = scanOutcome
         self.projectScanRoots = projectScanRoots
         self.checkoutCardsBySource = checkoutCardsBySource
+        self.managedSkills = managedSkills
+        self.visibilityClaims = visibilityClaims
+        self.descriptionsByPath = descriptionsByPath
         self.nameCollisionsByMemberID = Self.makeNameCollisionPresentations(
             sources: sources,
             unattributedInstallations: unattributedInstallations
         )
-        self.isEmpty = sources.isEmpty && unattributedInstallations.isEmpty && invalidMappings.isEmpty && issues.isEmpty
+        self.isEmpty = sources.isEmpty && unattributedInstallations.isEmpty && invalidMappings.isEmpty &&
+            issues.isEmpty && managedSkills.isEmpty
     }
 
     // L4 IN: 当前 Skill Read Model 与瞬态收起集合。
@@ -127,6 +138,41 @@ struct SkillReadModel: Sendable {
 
     func skillEntry(for identity: SkillIdentity) -> SkillDirectoryEntry? {
         sources.flatMap(\.skills).first { $0.id == identity }
+    }
+
+    func managedSkill(for identity: SkillIdentity) -> ManagedSkillReadModel? {
+        managedSkills.first { $0.id == identity }
+    }
+
+    func canRequestTakeover(for identity: SkillIdentity) -> Bool {
+        guard let entry = skillEntry(for: identity), entry.managedRecord == nil else { return false }
+        return entry.installations.isEmpty ||
+            HostProfiles.all.contains { $0.verificationStatus.isWritable && entry.hosts.contains($0.host) }
+    }
+
+    func visibilityClaims(for identity: SkillIdentity) -> [VisibilityClaim] {
+        visibilityClaims.filter {
+            $0.skillSourceKey == identity.sourceKey.registryValue &&
+                $0.repositoryRelativePath == identity.repositoryRelativePath
+        }
+    }
+
+    func description(for node: SkillDirectoryNode) -> String? {
+        skillDirectory(for: node).flatMap { descriptionsByPath[$0] }
+    }
+
+    fileprivate func skillDirectory(for node: SkillDirectoryNode) -> String? {
+        switch node {
+        case .skill(let identity):
+            if let managed = managedSkill(for: identity) {
+                return managed.isUpstreamAvailable ? managed.upstreamSkillCanonicalPath : nil
+            }
+            return skillEntry(for: identity)?.canonicalPath
+        case .unattributedInstallation(let id):
+            return unattributedItem(for: id)?.canonicalPath
+        case .source, .invalidMapping:
+            return nil
+        }
     }
 
     func unattributedItem(for id: String) -> UnattributedInstallationItem? {
@@ -236,6 +282,126 @@ struct SkillReadModel: Sendable {
 
     private static func unattributedCollisionMemberID(_ id: String) -> String {
         "unattributed\0\(id)"
+    }
+}
+
+struct ManagedSkillReadModel: Identifiable, Sendable {
+    let id: SkillIdentity
+    let upstreamSkillCanonicalPath: String
+    let displayName: String
+    let isUpstreamAvailable: Bool
+    let levelsByHost: [AgentHost: ExposureLevel]
+    let conflicts: [HostProjectionConflict]
+
+    func verificationStatus(for host: AgentHost) -> HostVerificationStatus? {
+        HostProfiles.all.first { $0.host == host }?.verificationStatus
+    }
+}
+
+struct SkillFileReadModel: Identifiable, Equatable, Sendable {
+    var id: String { name }
+    let name: String
+    let canonicalPath: String
+}
+
+extension DesiredManagedSkill {
+    static func fromRegistry(records: [ManagedSkillRecord], claims: [VisibilityClaim]) -> [Self] {
+        let claimsBySource = Dictionary(grouping: claims, by: \.skillSourceKey)
+        return records.compactMap { record in
+            guard let sourceKey = SkillSourceKey(registryValue: record.skillSourceKey) else { return nil }
+            let claims = claimsBySource[record.skillSourceKey, default: []]
+                .filter { $0.repositoryRelativePath == record.repositoryRelativePath }
+            return Self(
+                identity: SkillIdentity(sourceKey: sourceKey, repositoryRelativePath: record.repositoryRelativePath),
+                upstreamCheckoutCanonicalPath: record.upstreamCheckoutCanonicalPath,
+                upstreamSkillCanonicalPath: (record.upstreamCheckoutCanonicalPath as NSString)
+                    .appendingPathComponent(record.repositoryRelativePath),
+                directorySlug: record.directorySlug,
+                levelsByHost: Dictionary(uniqueKeysWithValues: claims.map { ($0.host, $0.exposureLevel) })
+            )
+        }
+    }
+}
+
+extension TakeoverPreview {
+    func withInitialLevel(_ level: ExposureLevel) -> Self {
+        Self(
+            skillIdentity: skillIdentity, displayName: displayName,
+            upstreamCheckoutCanonicalPath: upstreamCheckoutCanonicalPath, directorySlug: directorySlug,
+            targetLevelsByHost: targetLevelsByHost.mapValues { _ in level },
+            targetProjectionPathsByHost: targetProjectionPathsByHost,
+            replacedPersonalInstallations: replacedPersonalInstallations
+        )
+    }
+}
+
+extension ScanResult {
+    func includingManagedUpstreams(_ desired: [DesiredManagedSkill]) -> Self {
+        let discoveredPaths = Set(skills.map(\.canonicalPath))
+        let upstreams = desired.compactMap { skill -> DiscoveredSkill? in
+            let path = skill.upstreamSkillCanonicalPath
+            let markdown = (path as NSString).appendingPathComponent("SKILL.md")
+            guard !discoveredPaths.contains(path), FileManager.default.fileExists(atPath: markdown),
+                  let found = Discovery.scanProjectRoot(path).skills.first,
+                  found.canonicalPath == path,
+                  found.repositoryRootPath == skill.upstreamCheckoutCanonicalPath else { return nil }
+            return DiscoveredSkill(
+                asFoundPath: path, canonicalPath: path, name: found.name, description: found.description,
+                origin: .managedUpstream, repositoryRootPath: found.repositoryRootPath
+            )
+        }
+        return Self(
+            outcome: outcome, skills: skills + upstreams, issues: issues,
+            candidateSourceRoots: candidateSourceRoots.union(upstreams.compactMap(\.repositoryRootPath))
+        )
+    }
+}
+
+extension AppModel {
+    func skillFiles(for node: SkillDirectoryNode) -> [SkillFileReadModel] {
+        guard let path = readModel.skillDirectory(for: node),
+              Discovery.resolveCanonical(path) == path else { return [] }
+        let directory = URL(fileURLWithPath: path, isDirectory: true)
+        let files = (try? FileManager.default.contentsOfDirectory(
+            at: directory, includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey],
+            options: .skipsHiddenFiles
+        )) ?? []
+        return files.filter { file in
+            Self.isRegularSkillFile(file) && (
+                file.lastPathComponent == "SKILL.md" ||
+                    UTType(filenameExtension: file.pathExtension)?.conforms(to: .text) == true ||
+                    Self.readUTF8SkillText(file) != nil
+            )
+        }.map {
+            SkillFileReadModel(
+                name: $0.lastPathComponent,
+                canonicalPath: (path as NSString).appendingPathComponent($0.lastPathComponent)
+            )
+        }.sorted {
+            if $0.name == "SKILL.md" { return $1.name != "SKILL.md" }
+            if $1.name == "SKILL.md" { return false }
+            return $0.name < $1.name
+        }
+    }
+
+    func readSkillFile(named name: String, for node: SkillDirectoryNode) -> String? {
+        guard let path = readModel.skillDirectory(for: node), !name.isEmpty,
+              name == (name as NSString).lastPathComponent, !name.hasPrefix("."),
+              Discovery.resolveCanonical(path) == path else { return nil }
+        let file = URL(fileURLWithPath: path, isDirectory: true).appendingPathComponent(name)
+        guard Self.isRegularSkillFile(file) else { return nil }
+        return Self.readUTF8SkillText(file)
+    }
+
+    private static func isRegularSkillFile(_ file: URL) -> Bool {
+        let values = try? file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+        return values?.isRegularFile == true && values?.isSymbolicLink == false
+    }
+
+    private static func readUTF8SkillText(_ file: URL) -> String? {
+        guard let text = try? String(contentsOf: file, encoding: .utf8),
+              !text.utf8.contains(0) else { return nil }
+        return text
     }
 }
 

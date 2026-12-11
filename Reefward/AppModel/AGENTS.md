@@ -1,9 +1,19 @@
 # AppModel 模块合同（L2）
 
-`AppModel` 是 @MainActor composition root。启动先载入 Registry，再扫描、读取 Git 事实并发布 Skill Read Model。受限恢复阻断业务。宿主发现和同名裁决归 HostProfile，主张写入归 Registry，运行步骤归 Git 和 Runs。
+`AppModel` 是 @MainActor composition root。它编排 Registry、Discovery、Identity、ManagedProjection、LegacyResidue、Git 和 Runs，发布 Skill Read Model。Registry 持有接管记录与可见性主张。HostProfile 持有宿主写入资格。ManagedProjection 持有投影写入与所有权裁决。
 
-- `AppModel.swift` 提供扫描、Project Scan Root、来源映射、Check Run、Update Run、审计历史和受限恢复入口。旧调用面入口已移除。#76 接入接管与调和同步编排。
-- `activeRun` 统一管理 Check/Update 互斥和禁用原因。多检出更新选择仅当次生效。取消或失败后，目标检出必须重新检查才可消费成功观察。更新成功后保留结果并刷新发现。post-verify 事实仅在同次刷新且仍匹配实时 Git 身份与状态时使用。
-- `SkillReadModel.swift` 提供目录、映射、扫描结果、逐检出卡片、同名诊断与目录状态排序。审计投影只服务「最近活动」。`RegistryResetting` 由生产 `AppRegistry` 实现，测试可注入失败。重置成功发布保留的原文件路径。
+## `AppModel.swift` 文件合同（L3）
 
-测试见 repo://ReefwardTests/AppModelTests.swift、repo://ReefwardTests/AppModelCollisionTests.swift 和 repo://ReefwardTests/ReefwardTests.swift。
+- `start()` 和 `rescan()` 只读检查旧残留，并且只对 Registry 已接管的 Skill 调和同步。按目标路径报告逐宿主冲突，公开本次调和写操作数。Registry 受限时阻断业务。
+- `requestTakeover(for:initialLevel:)` 接收当前可接管的 Skill Identity。预览披露档位、专属目标和已归因个人软链接的影响。取消清空预览。确认消费当前预览，先保存 Registry v3 记录和档位，再执行接管并刷新发现。持久化失败通过 `projectionError` 呈现，逐宿主冲突通过 `projectionConflicts` 呈现。
+- 切档只接受已接管且上游可用的 Skill。逐宿主切档、启停和全已验证宿主切档持久化目标档位后调和同步。启用回到「按需搜索」，停用移除该宿主受管投影。Antigravity 依据 HostProfile 锁定。结果按受影响宿主报告。
+- `activeRun` 串行化 Check Run、Update Run 和调和同步。更新成功后保留结果，立即使用最新检出调和，再发布发现。post-verify 事实仅在同次刷新且仍匹配实时 Git 身份与状态时使用。更新取消或失败后，目标检出须重新检查。Git 结果与投影冲突分别呈现。
+- `uninstallLegacyPiExtension()` 委派 LegacyResidue 实时核实并卸载 Pi 独占文件，发布剩余残留或具体失败。来源映射仍只绑定用户选定的复制 Installation。
+- AppModel 同时持有 Project Scan Root、审计历史和受限恢复入口。`RegistryResetting` 由生产 `AppRegistry` 实现。重置成功发布保留的原文件路径。
+
+## `SkillReadModel.swift` 文件合同（L3）
+
+- 目录、来源映射、逐检出卡片和同名诊断来自发现与 Git 事实。受管状态、逐宿主档位和冲突来自 Registry 与调和报告。全部宿主停用时，Registry 锚点继续保活精确上游 Skill。上游缺失时保留受管条目与冲突。
+- 阅读器以当前 `SkillDirectoryNode` 调用 `AppModel.skillFiles(for:)` 和 `readSkillFile(named:for:)`。列出 Skill 根内的 `SKILL.md` 和直接相邻的常规文本文件，返回文件名和本地路径。读取受管 Skill 时使用 Registry 锚定的上游。内容按需读取 UTF-8。缺失、非文本或无法读取时返回空列表或 `nil`。
+
+端到端验收见 repo://ReefwardTests/ControlPlaneE2ETests.swift。既有发现、映射和运行入口见 repo://ReefwardTests/AppModelTests.swift、repo://ReefwardTests/AppModelCollisionTests.swift。
