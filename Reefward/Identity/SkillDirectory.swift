@@ -3,9 +3,9 @@ import Foundation
 // L3 COORD: Reefward/Identity/SkillDirectory.swift
 // POS: Identity 模块（纯函数，ADR-0009 §2）。owns 按 Skill Identity 聚合 Installation、
 //      按 Skill Source 分组目录（Variant F：来源仓库行 + 无仓库可归行）、
-//      同一 remote 多检出及其各自 Skill 成员清单、复制投影指纹呈现组与人工来源映射事实投影。
-// TEST: repo://ReefwardTests/IdentityTests.swift（分组、检出与映射生命周期表测试）。
-// IN: ScanResult + 每个候选检出根的实时 Git Fact + Registry 来源映射主张；
+//      同一 remote 多检出及其 Skill 成员清单、受管投影归因、接管和来源映射的只读呈现。
+// TEST: repo://ReefwardTests/IdentityTests.swift、repo://ReefwardTests/DiscoveryPiRootsTests.swift。
+// IN: ScanResult + 实时 Git Fact + Registry 的来源映射与接管记录。
 // OUT: SkillDirectoryContents（Skill Read Model 消费）。
 
 enum SkillDirectory {
@@ -17,18 +17,26 @@ enum SkillDirectory {
 
     /// 将 Discovery Scan 聚合为 Variant F 目录。Git Fact 只决定 Source Key；
     /// 映射只把复制 Installation 投影到既有 Skill Identity，不改变来源或检出事实。
+    /// 受管标记连接同一物理检出的 Skill，接管状态来自 Registry 记录。
     static func contents(
         from result: ScanResult,
         gitFactsByCheckoutPath: [String: CheckoutGitFacts] = [:],
         mappings: [String: SourceMappingRecord] = [:],
         managedRecords: [ManagedSkillRecord] = []
     ) -> SkillDirectoryContents {
-        var byCanonical: [String: (name: String, repositoryRoot: String?, fingerprint: String?, installations: [SkillInstallation])] = [:]
+        var byCanonical: [String: (skill: DiscoveredSkill, installations: [SkillInstallation])] = [:]
+        let recordPairs = managedRecords.compactMap { record in
+            SkillSourceKey(registryValue: record.skillSourceKey).map { key in
+                (SkillIdentity(sourceKey: key, repositoryRelativePath: record.repositoryRelativePath), record)
+            }
+        }
+        let recordsByIdentity = Dictionary(recordPairs, uniquingKeysWith: { first, _ in first })
 
         for skill in result.skills {
             let scope: HostSkillScope = skill.origin == .personalSkillRoot ? .personal : .project
             let hosts = HostProfiles.hosts(for: skill.asFoundPath, scope: scope)
-            let producesInstallation = skill.origin == .personalSkillRoot || !hosts.isEmpty
+            let producesInstallation = skill.origin == .personalSkillRoot
+                || (skill.origin == .projectScanRoot && !hosts.isEmpty)
             if var existing = byCanonical[skill.canonicalPath] {
                 if producesInstallation {
                     existing.installations.append(installation(for: skill, hosts: hosts, scope: scope))
@@ -36,9 +44,7 @@ enum SkillDirectory {
                 byCanonical[skill.canonicalPath] = existing
             } else {
                 byCanonical[skill.canonicalPath] = (
-                    name: skill.name,
-                    repositoryRoot: skill.repositoryRootPath,
-                    fingerprint: skill.contentFingerprint,
+                    skill: skill,
                     installations: producesInstallation ? [installation(for: skill, hosts: hosts, scope: scope)] : []
                 )
             }
@@ -48,7 +54,7 @@ enum SkillDirectory {
         var unattributedByGroup: [String: (name: String, representativeCanonical: String, installations: [SkillInstallation])] = [:]
 
         for (canonicalPath, value) in byCanonical {
-            guard let root = value.repositoryRoot else { continue }
+            guard value.skill.managedMarker == nil, let root = value.skill.repositoryRootPath else { continue }
             let key = sourceKey(checkoutPath: root, facts: gitFactsByCheckoutPath[root])
             let relativePath = canonicalPath == root
                 ? ""
@@ -63,21 +69,23 @@ enum SkillDirectory {
                     id: identity,
                     displayName: existing.displayName,
                     canonicalPath: min(existing.canonicalPath, canonicalPath),
-                    installations: (existing.installations + installations).sorted { $0.asFoundPath < $1.asFoundPath }
+                    installations: (existing.installations + installations).sorted { $0.asFoundPath < $1.asFoundPath },
+                    managedRecord: existing.managedRecord
                 )
             } else {
                 source.entriesByIdentity[identity] = SkillDirectoryEntry(
                     id: identity,
-                    displayName: value.name,
+                    displayName: value.skill.name,
                     canonicalPath: canonicalPath,
-                    installations: installations
+                    installations: installations,
+                    managedRecord: recordsByIdentity[identity]
                 )
             }
             sourcesByKey[key] = source
         }
 
         let copyPaths = Set(byCanonical.compactMap { path, value in
-            value.repositoryRoot == nil && value.installations.contains { $0.projectionType == .copy }
+            value.skill.repositoryRootPath == nil && value.installations.contains { $0.projectionType == .copy }
                 ? path
                 : nil
         })
@@ -104,33 +112,40 @@ enum SkillDirectory {
             )
         }
 
-        for (canonicalPath, value) in byCanonical where value.repositoryRoot == nil {
+        for (canonicalPath, value) in byCanonical
+        where value.skill.repositoryRootPath == nil || value.skill.managedMarker != nil {
             let projection = projectionsByPath[canonicalPath]
             let installations = value.installations
-                .map { installation($0, sourceMapping: projection) }
+                .map { $0.projectionType == .copy ? installation($0, sourceMapping: projection) : $0 }
                 .sorted { $0.asFoundPath < $1.asFoundPath }
 
-            if projection?.validity == .valid,
-               let target = projection?.targetIdentity,
-               var source = sourcesByKey[target.sourceKey],
+            let target: SkillIdentity?
+            if let marker = value.skill.managedMarker {
+                target = managedTarget(for: marker, sourcesByKey: sourcesByKey)
+            } else {
+                target = projection?.validity == .valid ? projection?.targetIdentity : nil
+            }
+
+            if let target, var source = sourcesByKey[target.sourceKey],
                let entry = source.entriesByIdentity[target] {
                 source.entriesByIdentity[target] = SkillDirectoryEntry(
                     id: entry.id,
                     displayName: entry.displayName,
                     canonicalPath: entry.canonicalPath,
-                    installations: (entry.installations + installations).sorted { $0.asFoundPath < $1.asFoundPath }
+                    installations: (entry.installations + installations).sorted { $0.asFoundPath < $1.asFoundPath },
+                    managedRecord: entry.managedRecord
                 )
                 sourcesByKey[target.sourceKey] = source
             } else {
                 let mergeable = !installations.isEmpty
-                let groupKey = (mergeable ? value.fingerprint : nil).map { "sha256:" + $0 } ?? canonicalPath
+                let groupKey = (mergeable ? value.skill.contentFingerprint : nil).map { "sha256:" + $0 } ?? canonicalPath
                 if var group = unattributedByGroup[groupKey] {
                     group.installations.append(contentsOf: installations)
                     group.representativeCanonical = min(group.representativeCanonical, canonicalPath)
                     unattributedByGroup[groupKey] = group
                 } else {
                     unattributedByGroup[groupKey] = (
-                        name: value.name,
+                        name: value.skill.name,
                         representativeCanonical: canonicalPath,
                         installations: installations
                     )
@@ -188,6 +203,19 @@ enum SkillDirectory {
         )
     }
 
+    private static func managedTarget(
+        for marker: ManagedOwnershipMarker,
+        sourcesByKey: [SkillSourceKey: SourceAccumulator]
+    ) -> SkillIdentity? {
+        guard let keyValue = marker.skillSourceKey, let key = SkillSourceKey(registryValue: keyValue),
+              let relative = marker.repositoryRelativePath, let checkout = marker.upstreamCheckoutCanonicalPath else {
+            return nil
+        }
+        let identity = SkillIdentity(sourceKey: key, repositoryRelativePath: relative)
+        return sourcesByKey[key]?.skillIdentitiesByCheckoutPath[checkout]?.contains(identity) == true
+            ? identity : nil
+    }
+
     private static func installation(
         for skill: DiscoveredSkill,
         hosts: Set<AgentHost>,
@@ -235,6 +263,7 @@ enum SkillDirectory {
     /// INVARIANT: 系统路径别名不得伪造软链接，真实 Skill 软链接不得降级为仓库本体或复制。
     /// TEST: repo://ReefwardTests/IdentityTests.swift `testContentsAggregatesInstallationsAcrossRootsForSameSkill`。
     private static func projectionType(of skill: DiscoveredSkill) -> ProjectionType {
+        if skill.managedMarker?.kind == .skillProjection { return .managed }
         let expanded = (skill.asFoundPath as NSString).expandingTildeInPath
         // macOS runner 可能以 /var 暴露路径，而 Canonical Path 使用同一目录的 /private/var 形式。
         // 只归一该系统别名；解析任意 as-found 软链接会抹掉 Projection Type 事实。

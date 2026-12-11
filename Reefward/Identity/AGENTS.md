@@ -5,8 +5,8 @@
 成员清单:
 - `SkillIdentity.swift`：`SkillSourceKey`、`SkillIdentity`、`SourceMappingEvaluator`。
 - `SkillDirectoryEntry.swift`：`ProjectionType`（新增 `managed`）、`SkillInstallation`（含逐安装 canonicalPath 与 Personal/Project scope）、`SkillDirectoryEntry`、`SkillSourceCheckout`、`CheckoutSkillInventory`、`SkillSourceItem`、`UnattributedInstallationItem`、`SkillDirectoryContents`；每个物理检出的 Skill 成员清单单独保留。
-- `SkillDirectory.swift`：`SkillDirectory.contents(from:gitFactsByCheckoutPath:mappings:managedRecords:)` 分组与映射投影入口；有效 origin 升级为规范化 remote key，否则保留 canonical path key。接管记录默认传空数组，受管归因由 #73 落地。
+- `SkillDirectory.swift`：`SkillDirectory.contents(from:gitFactsByCheckoutPath:mappings:managedRecords:)` 分组与映射投影入口。受管投影按标记匹配同一物理检出下已发现的 Skill，上游路径失效时保留 `.managed` 安装形态。条目的接管状态读取对应的 Registry 记录，复制投影仍通过有效来源映射归因。
 
 反模式: 不读文件系统、不调用 Git；不复制 HostProfile 归因规则；frontmatter `name`、安装目录名与同名共存组不参与身份；复制投影不做启发式自动归因；人工映射键只能是具体 Installation canonical path，不能是名称、内容指纹或呈现组；失效记录不静默删除，部分扫描不判失效；复制投影只按内容指纹聚合呈现组——禁止只按名称合并，指纹缺失（读取不完整）不合并，零安装的纯来源发现永不合并（ADR-0001 §4，#16 修正；安装产生规则归 #18：Personal Root 入口或带宿主归因才产生 Installation）。
 
-测试锚点: repo://ReefwardTests/IdentityTests.swift（Source Key 规范化表、HostProfile 归因接线、目录分组聚合表、指纹聚合表）。
+测试锚点: repo://ReefwardTests/IdentityTests.swift（Source Key 规范化、目录分组与指纹聚合）；repo://ReefwardTests/DiscoveryPiRootsTests.swift（四宿主、受管投影归因与来源映射转换）。

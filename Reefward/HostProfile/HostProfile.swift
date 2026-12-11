@@ -53,6 +53,7 @@ enum NameCollisionRule: Hashable, Sendable {
     case ambiguousCoexistence
 }
 
+/// 只有已验证宿主具备专属受管目标根，共享发现根不提供写入资格。
 enum HostVerificationStatus: Hashable, Sendable {
     case verified(managedTargetRootRelativePath: String)
     case unverified(lockReason: String)
