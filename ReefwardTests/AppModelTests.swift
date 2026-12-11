@@ -429,7 +429,7 @@ final class AppModelTests: XCTestCase {
         try fm.createDirectory(at: dataDirectory, withIntermediateDirectories: true)
         let registryURL = dataDirectory.appendingPathComponent("registry.json")
         let futureData = Data(
-            #"{"schemaVersion":3,"projectScanRoots":[],"sourceMappings":{},"checkoutObservations":{},"visibilityClaims":[]}"#.utf8
+            #"{"schemaVersion":4,"projectScanRoots":[],"sourceMappings":{},"checkoutObservations":{},"visibilityClaims":[]}"#.utf8
         )
         try futureData.write(to: registryURL)
         let model = AppModel(

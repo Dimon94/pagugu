@@ -2,22 +2,6 @@ import Foundation
 
 // L3 COORD: Reefward/AppModel/AppModel.swift
 // OUTPUT: AppModel UI intent/只读投影，以及只供 composition root 注入的 RegistryResetting reset seam。
-// POS: AppModel 模块（ADR-0009 §7）。@MainActor composition root：
-//      owns Skill Read Model、受限恢复/来源映射/调用面动作错误投影、Claude Code/Codex 主张动作顺序编排；
-//      Claude 写后校验用户级与项目级完整事实；Pi 扩展健康/安装升级与三档独占配置写入/健康门恢复编排、reload 提示、目录收起、Check/Update 瞬态、
-//      全部 UI intent 与启动/刷新编排；每次发布重读 HostConfig 调用面事实，
-//      合并 Registry Claim 派生分歧，并按实时 Git 事实重推导观察 freshness。
-//      取消确认或更新失败后，目标检出
-//      在新的成功检查前不再消费旧观察。审计历史投影只服务「最近活动」呈现；
-//      Registry reset 成功后呈现 quarantine 备份路径；受限恢复「退出自行修复」经 requestQuit 发出应用退出 intent。
-//      does not own 直接 Host 配置/Git/文件系统/持久 IO
-//      （经 HostConfig/Git/Discovery/Registry/Audit/Runs seam）、
-//      业务规则重建。
-// TEST: repo://ReefwardTests/AppModelTests.swift（Registry gate、requestQuit 退出 intent、Project Scan Root intent、
-//      目录投影与 intent 路由 smoke、审计呈现投影）；repo://ReefwardTests/AppModelSurfaceTests.swift（调用面事实）；
-//      repo://ReefwardTests/AppModelClaudeConflictTests.swift（Claude 主张与冲突解决）；
-//      repo://ReefwardTests/AppModelCodexTests.swift（Codex 三档、分歧解决、恢复与失败）；
-//      repo://ReefwardTests/PiExtensionHealthTests.swift（Pi 扩展 fail-closed、修复、档位写入/恢复与 reload 提示）。
 
 enum AppRun: Equatable, Sendable {
     case check
@@ -61,44 +45,6 @@ struct UpdateRefreshFailure: Equatable, Sendable {
     let issueCount: Int
 }
 
-enum VisibilityClaimActionError: Equatable, Sendable {
-    case skillUnavailable
-    case ambiguousSkillName
-    case claimUnavailable
-    case registry(VisibilityClaimError)
-    case hostConfiguration(HostConfigWriterError)
-    case piSkillUnavailable
-    case ambiguousPiSkillName
-    case piExtensionUnavailable(PiExtensionHealth)
-    case piExtension(PiExtensionManagerError)
-    case piVisibility(PiVisibilityWriterError)
-
-    var reason: String {
-        switch self {
-        case .skillUnavailable:
-            return "该 Skill 已不在当前目标 Agent Host 投影中。请重新扫描后再试。"
-        case .ambiguousSkillName:
-            return "存在多个同名 Skill，无法把单个身份主张安全写入共享名称配置。请先消除同名冲突。"
-        case .claimUnavailable:
-            return "当前没有可重新应用的调用面主张。请重新选择档位。"
-        case .registry(let error):
-            return error.reason
-        case .hostConfiguration(let error):
-            return "Agent Host 配置写入失败。\(error.recoverySuggestion)"
-        case .piSkillUnavailable:
-            return "该 Skill 已不在当前 Pi 投影中。请重新扫描后再试。"
-        case .ambiguousPiSkillName:
-            return "存在多个同名 Pi Skill，无法把单个身份档位安全写入共享名称配置。请先消除同名冲突。"
-        case .piExtensionUnavailable(let health):
-            return health.recoverySuggestion ?? "Pi 扩展不可用。请安装/更新后重试。"
-        case .piExtension(let error):
-            return "Pi 扩展安装或更新失败。\(error.recoverySuggestion)"
-        case .piVisibility(let error):
-            return "Pi 可见性配置写入失败。\(error.recoverySuggestion)"
-        }
-    }
-}
-
 /// AppModel 的 Registry reset seam。生产使用 AppRegistry；测试注入失败只验证 intent 投影。
 protocol RegistryResetting: Sendable {
     func reset(confirmed: Bool) async throws -> URL?
@@ -118,9 +64,6 @@ final class AppModel: ObservableObject {
     @Published private(set) var checkRunProgress: CheckRunProgress?
     @Published private(set) var checkRunSummary: CheckRunSummary?
     @Published private(set) var sourceMappingError: SourceMappingError?
-    @Published private(set) var visibilityClaimError: VisibilityClaimActionError?
-    @Published private(set) var piExtensionHealth: PiExtensionHealth
-    @Published private(set) var piReloadRequired = false
     @Published private(set) var pendingUpdatePlan: UpdatePlan?
     @Published private(set) var activeRun: AppRun?
     @Published private(set) var updateResult: UpdateResult?
@@ -139,11 +82,6 @@ final class AppModel: ObservableObject {
     private let registry: AppRegistry
     private let registryResetter: any RegistryResetting
     private let audit: AuditEvidence
-    private let hostConfigReader: HostConfigReader
-    private let claudeConfigWriter: ClaudeConfigWriter
-    private let codexConfigWriter: CodexConfigWriter
-    private let piVisibilityWriter: PiVisibilityWriter
-    private let piExtensionManager: PiExtensionManager
     private let gitInspector: any GitInspecting
     private let gitExecutor: any GitExecuting
     private let terminateApplication: () -> Void
@@ -158,11 +96,6 @@ final class AppModel: ObservableObject {
         persistence: Persistence = .live,
         gitInspector: any GitInspecting = GitClient(),
         gitExecutor: any GitExecuting = GitClient(),
-        hostConfigReader: HostConfigReader = HostConfigReader(),
-        claudeConfigWriter: ClaudeConfigWriter = ClaudeConfigWriter(),
-        codexConfigWriter: CodexConfigWriter = CodexConfigWriter(),
-        piVisibilityWriter: PiVisibilityWriter = PiVisibilityWriter(),
-        piExtensionManager: PiExtensionManager = PiExtensionManager(),
         registryResetter: (any RegistryResetting)? = nil,
         terminateApplication: @escaping () -> Void = {}
     ) {
@@ -171,12 +104,6 @@ final class AppModel: ObservableObject {
         self.registry = registry
         self.registryResetter = registryResetter ?? registry
         self.audit = AuditEvidence(persistence: persistence)
-        self.hostConfigReader = hostConfigReader
-        self.claudeConfigWriter = claudeConfigWriter
-        self.codexConfigWriter = codexConfigWriter
-        self.piVisibilityWriter = piVisibilityWriter
-        self.piExtensionManager = piExtensionManager
-        self.piExtensionHealth = piExtensionManager.health()
         self.gitInspector = gitInspector
         self.gitExecutor = gitExecutor
         self.terminateApplication = terminateApplication
@@ -203,7 +130,6 @@ final class AppModel: ObservableObject {
     }
 
     private func publishDiscovery(updateRunFacts: CheckoutGitFacts? = nil) async {
-        piExtensionHealth = piExtensionManager.health()
         let projectScanRoots = await registry.projectScanRoots()
         let scanResult = Discovery.scanAll(
             personalRoots: personalRoots,
@@ -300,26 +226,6 @@ final class AppModel: ObservableObject {
             }
             return (source.id, cards)
         })
-        let visibilityClaims = await registry.visibilityClaims()
-        let invocationSurfacesBySkillIdentity = Dictionary(uniqueKeysWithValues:
-            contents.sources.flatMap(\.skills).map { entry in
-                (
-                    entry.id,
-                    invocationSurfaces(for: entry, visibilityClaims: visibilityClaims)
-                )
-            }
-        )
-        let invocationSurfacesByUnattributedID = Dictionary(uniqueKeysWithValues:
-            contents.unattributedInstallations.map { item in
-                (
-                    item.id,
-                    hostConfigReader.invocationSurfaces(
-                        skillName: item.displayName,
-                        installations: item.installations
-                    )
-                )
-            }
-        )
         readModel = SkillReadModel(
             sources: contents.sources,
             unattributedInstallations: contents.unattributedInstallations,
@@ -328,9 +234,7 @@ final class AppModel: ObservableObject {
             issues: scanResult.issues,
             scanOutcome: scanResult.outcome,
             projectScanRoots: projectScanRoots,
-            checkoutCardsBySource: checkoutCardsBySource,
-            invocationSurfacesBySkillIdentity: invocationSurfacesBySkillIdentity,
-            invocationSurfacesByUnattributedID: invocationSurfacesByUnattributedID
+            checkoutCardsBySource: checkoutCardsBySource
         )
         checkScope = contents.sources.flatMap { source in
             source.checkouts.compactMap { checkout in
@@ -341,270 +245,12 @@ final class AppModel: ObservableObject {
         }
     }
 
-    private func invocationSurfaces(
-        for entry: SkillDirectoryEntry,
-        visibilityClaims: [VisibilityClaim]
-    ) -> [HostInvocationSurface] {
-        let claims = visibilityClaims.filter { claim in
-            claim.skillSourceKey == entry.id.sourceKey.registryValue &&
-                claim.repositoryRelativePath == entry.id.repositoryRelativePath
-        }
-        return hostConfigReader.invocationSurfaces(
-            skillName: entry.displayName,
-            installations: entry.installations
-        ).map { surface in
-            surface.withClaimLevel(
-                claims.first { $0.host == surface.host }?.exposureLevel
-            )
-        }
-    }
-
     // MARK: - UI Intents
 
     /// 用户请求重新扫描。
     func rescan() async {
         guard registryReady, registryRecovery == nil else { return }
         await publishDiscovery()
-    }
-
-    // L4 IN: Skill Identity 必须来自当前 Read Model、已安装到目标 Host，且归一化 name 未被同宿主其他 Skill 使用。
-    // OUT: Registry 主张 durable-first，再由对应 adapter 做局部合并写；无论成功失败都重读文件事实刷新投影。
-    // FAIL: 同名配置键歧义或 Registry 失败不触碰 Host 配置；配置失败保留已落盘主张并显式呈现恢复方向。
-    // L6 CHAIN: 重查当前 Skill 与 name-key 唯一性 → Registry set → Host adapter write → 完整 Discovery 重读 Claim 与事实。
-    func setClaudeExposureLevel(
-        _ exposureLevel: ExposureLevel,
-        for skillIdentity: SkillIdentity
-    ) async -> Bool {
-        await setExposureLevel(exposureLevel, for: skillIdentity, host: .claude)
-    }
-
-    func setCodexExposureLevel(
-        _ exposureLevel: ExposureLevel,
-        for skillIdentity: SkillIdentity
-    ) async -> Bool {
-        await setExposureLevel(exposureLevel, for: skillIdentity, host: .codex)
-    }
-
-    /// 显式用当前 Registry Claim 重写目标 Host 配置；不自动触发、不改变主张。
-    func reapplyClaudeVisibilityClaim(for skillIdentity: SkillIdentity) async -> Bool {
-        await reapplyVisibilityClaim(for: skillIdentity, host: .claude)
-    }
-
-    func reapplyCodexVisibilityClaim(for skillIdentity: SkillIdentity) async -> Bool {
-        await reapplyVisibilityClaim(for: skillIdentity, host: .codex)
-    }
-
-    /// 采用实时磁盘配置只清除 Registry Claim，不改宿主文件。
-    func adoptClaudeDiskConfiguration(for skillIdentity: SkillIdentity) async -> Bool {
-        await adoptDiskConfiguration(for: skillIdentity, host: .claude)
-    }
-
-    func adoptCodexDiskConfiguration(for skillIdentity: SkillIdentity) async -> Bool {
-        await adoptDiskConfiguration(for: skillIdentity, host: .codex)
-    }
-
-    /// 恢复最近一次 Reefward 写入目标 Host 配置前的单槽备份；现有主张保留并重新派生分歧。
-    func restoreClaudeConfiguration() async -> Bool {
-        await restoreConfiguration(for: .claude)
-    }
-
-    func restoreCodexConfiguration() async -> Bool {
-        await restoreConfiguration(for: .codex)
-    }
-
-    func restorePiConfiguration() async -> Bool {
-        await restoreConfiguration(for: .pi)
-    }
-
-    func setExposureLevel(
-        _ exposureLevel: ExposureLevel,
-        for skillIdentity: SkillIdentity,
-        host: AgentHost
-    ) async -> Bool {
-        guard let entry = hostSkillEntry(for: skillIdentity, host: host) else {
-            visibilityClaimError = .skillUnavailable
-            return false
-        }
-        guard !hasConfigurationKeyCollision(for: entry, host: host) else {
-            visibilityClaimError = .ambiguousSkillName
-            return false
-        }
-        let claim = VisibilityClaim(
-            skillSourceKey: skillIdentity.sourceKey.registryValue,
-            repositoryRelativePath: skillIdentity.repositoryRelativePath,
-            host: host,
-            exposureLevel: exposureLevel
-        )
-        do {
-            _ = try await registry.setVisibilityClaim(claim)
-        } catch let error as VisibilityClaimError {
-            handleVisibilityClaimError(error)
-            return false
-        } catch {
-            visibilityClaimError = .registry(.notLoaded)
-            return false
-        }
-        return await applyHostConfiguration(exposureLevel, for: entry, host: host)
-    }
-
-    func reapplyVisibilityClaim(
-        for skillIdentity: SkillIdentity,
-        host: AgentHost
-    ) async -> Bool {
-        guard let entry = hostSkillEntry(for: skillIdentity, host: host) else {
-            visibilityClaimError = .skillUnavailable
-            return false
-        }
-        guard !hasConfigurationKeyCollision(for: entry, host: host) else {
-            visibilityClaimError = .ambiguousSkillName
-            return false
-        }
-        let claims = await registry.visibilityClaims()
-        guard let claim = claims.first(where: { claim in
-            claim.skillSourceKey == skillIdentity.sourceKey.registryValue &&
-                claim.repositoryRelativePath == skillIdentity.repositoryRelativePath &&
-                claim.host == host
-        }) else {
-            visibilityClaimError = .claimUnavailable
-            return false
-        }
-        return await applyHostConfiguration(claim.exposureLevel, for: entry, host: host)
-    }
-
-    func adoptDiskConfiguration(
-        for skillIdentity: SkillIdentity,
-        host: AgentHost
-    ) async -> Bool {
-        guard hostSkillEntry(for: skillIdentity, host: host) != nil else {
-            visibilityClaimError = .skillUnavailable
-            return false
-        }
-        do {
-            let changed = try await registry.deleteVisibilityClaim(
-                skillSourceKey: skillIdentity.sourceKey.registryValue,
-                repositoryRelativePath: skillIdentity.repositoryRelativePath,
-                host: host
-            )
-            visibilityClaimError = nil
-            if changed { await publishDiscovery() }
-            return changed
-        } catch let error as VisibilityClaimError {
-            handleVisibilityClaimError(error)
-            return false
-        } catch {
-            visibilityClaimError = .registry(.notLoaded)
-            return false
-        }
-    }
-
-    /// Pi 恢复执行前实时重查扩展健康；扩展缺失、不兼容或不可读时零配置写入并给出修复方向。
-    func restoreConfiguration(for host: AgentHost) async -> Bool {
-        if host == .pi {
-            piExtensionHealth = piExtensionManager.health()
-            guard piExtensionHealth.allowsVisibilityWrites else {
-                visibilityClaimError = .piExtensionUnavailable(piExtensionHealth)
-                return false
-            }
-        }
-        do {
-            switch host {
-            case .claude:
-                try claudeConfigWriter.restoreConfiguration()
-            case .codex:
-                try codexConfigWriter.restoreConfiguration()
-            case .pi:
-                try piVisibilityWriter.restoreConfiguration()
-                piReloadRequired = true
-            }
-            visibilityClaimError = nil
-            await publishDiscovery()
-            return true
-        } catch let error as HostConfigWriterError {
-            visibilityClaimError = .hostConfiguration(error)
-            await publishDiscovery()
-            return false
-        } catch {
-            visibilityClaimError = .hostConfiguration(.fileOperationFailed)
-            await publishDiscovery()
-            return false
-        }
-    }
-
-    // L4 IN: Skill Identity 必须来自当前 Read Model、已安装到 Pi、名称键唯一，且扩展健康。
-    // OUT: 原子写 Pi 独占 visibility.json；文件本身是主张，不创建 Registry Claim；成功后提示 /reload。
-    // FAIL: 扩展缺失/不兼容、同名歧义或配置损坏均零写入并给出修复方向。
-    func setPiExposureLevel(
-        _ exposureLevel: ExposureLevel,
-        for skillIdentity: SkillIdentity
-    ) async -> Bool {
-        guard let entry = hostSkillEntry(for: skillIdentity, host: .pi) else {
-            visibilityClaimError = .piSkillUnavailable
-            return false
-        }
-        guard !hasConfigurationKeyCollision(for: entry, host: .pi) else {
-            visibilityClaimError = .ambiguousPiSkillName
-            return false
-        }
-        piExtensionHealth = piExtensionManager.health()
-        guard piExtensionHealth.allowsVisibilityWrites else {
-            visibilityClaimError = .piExtensionUnavailable(piExtensionHealth)
-            return false
-        }
-        do {
-            try piVisibilityWriter.apply(
-                exposureLevel: exposureLevel,
-                forSkillNamed: entry.displayName
-            )
-            visibilityClaimError = nil
-            piReloadRequired = true
-            await publishDiscovery()
-            return true
-        } catch let error as PiVisibilityWriterError {
-            visibilityClaimError = .piVisibility(error)
-            await publishDiscovery()
-            return false
-        } catch let error as HostConfigWriterError {
-            visibilityClaimError = .hostConfiguration(error)
-            await publishDiscovery()
-            return false
-        } catch {
-            visibilityClaimError = .piVisibility(.fileOperationFailed)
-            await publishDiscovery()
-            return false
-        }
-    }
-
-    /// 幂等安装或升级 Reefward 自带 Pi 扩展；不自动触发 Pi reload。
-    func installOrUpdatePiExtension() async -> Bool {
-        do {
-            let changed = try piExtensionManager.installOrUpdate()
-            piExtensionHealth = piExtensionManager.health()
-            guard piExtensionHealth.allowsVisibilityWrites else {
-                visibilityClaimError = .piExtensionUnavailable(piExtensionHealth)
-                return false
-            }
-            visibilityClaimError = nil
-            if changed { piReloadRequired = true }
-            return true
-        } catch let error as PiExtensionManagerError {
-            piExtensionHealth = piExtensionManager.health()
-            visibilityClaimError = .piExtension(error)
-            return false
-        } catch {
-            piExtensionHealth = piExtensionManager.health()
-            visibilityClaimError = .piExtension(.fileOperationFailed)
-            return false
-        }
-    }
-
-    var canWritePiVisibility: Bool { piExtensionHealth.allowsVisibilityWrites }
-
-    func dismissPiReloadReminder() {
-        piReloadRequired = false
-    }
-
-    func clearVisibilityClaimError() {
-        visibilityClaimError = nil
     }
 
     var canStartCheckRun: Bool {
@@ -1060,85 +706,6 @@ final class AppModel: ObservableObject {
         case .notLoaded, .alreadyMapped, .installationUnavailable, .targetUnavailable,
              .persistence(.writeFailed), .persistence(.invalidDocument),
              .persistence(.notLoaded), .persistence(.resetConfirmationRequired):
-            break
-        }
-    }
-
-    private func hostSkillEntry(
-        for skillIdentity: SkillIdentity,
-        host: AgentHost
-    ) -> SkillDirectoryEntry? {
-        guard registryReady, registryRecovery == nil,
-              let entry = readModel.skillEntry(for: skillIdentity),
-              entry.hosts.contains(host) else { return nil }
-        return entry
-    }
-
-    private func hasConfigurationKeyCollision(
-        for entry: SkillDirectoryEntry,
-        host: AgentHost
-    ) -> Bool {
-        guard let normalizedName = NameCollisionEngine.normalizedName(entry.displayName) else {
-            return true
-        }
-        let attributedCollision = readModel.sources.flatMap(\.skills).contains { otherEntry in
-            otherEntry.id != entry.id && otherEntry.hosts.contains(host) &&
-                NameCollisionEngine.normalizedName(otherEntry.displayName) == normalizedName
-        }
-        let unattributedCollision = readModel.unattributedInstallations.contains { item in
-            item.hosts.contains(host) &&
-                NameCollisionEngine.normalizedName(item.displayName) == normalizedName
-        }
-        return attributedCollision || unattributedCollision
-    }
-
-    private func applyHostConfiguration(
-        _ exposureLevel: ExposureLevel,
-        for entry: SkillDirectoryEntry,
-        host: AgentHost
-    ) async -> Bool {
-        do {
-            switch host {
-            case .claude:
-                try claudeConfigWriter.apply(
-                    exposureLevel: exposureLevel,
-                    forSkillNamed: entry.displayName,
-                    installations: entry.installations
-                )
-            case .codex:
-                try codexConfigWriter.apply(
-                    exposureLevel: exposureLevel,
-                    forSkillNamed: entry.displayName,
-                    installations: entry.installations
-                )
-            case .pi:
-                throw HostConfigWriterError.unsupportedExposureLevel
-            }
-            visibilityClaimError = nil
-            await publishDiscovery()
-            return true
-        } catch let error as HostConfigWriterError {
-            visibilityClaimError = .hostConfiguration(error)
-            await publishDiscovery()
-            return false
-        } catch {
-            visibilityClaimError = .hostConfiguration(.fileOperationFailed)
-            await publishDiscovery()
-            return false
-        }
-    }
-
-    private func handleVisibilityClaimError(_ error: VisibilityClaimError) {
-        visibilityClaimError = .registry(error)
-        switch error {
-        case .persistence(.externallyModified(let recovery)),
-             .persistence(.recoveryRequired(let recovery)):
-            registryRecovery = recovery
-            registryReady = false
-            readModel = .empty()
-        case .notLoaded, .unsupportedExposureLevel, .persistence(.writeFailed),
-             .persistence(.invalidDocument), .persistence(.notLoaded),
-             .persistence(.resetConfirmationRequired):
             break
         }
     }

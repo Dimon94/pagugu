@@ -20,7 +20,8 @@ enum SkillDirectory {
     static func contents(
         from result: ScanResult,
         gitFactsByCheckoutPath: [String: CheckoutGitFacts] = [:],
-        mappings: [String: SourceMappingRecord] = [:]
+        mappings: [String: SourceMappingRecord] = [:],
+        managedRecords: [ManagedSkillRecord] = []
     ) -> SkillDirectoryContents {
         var byCanonical: [String: (name: String, repositoryRoot: String?, fingerprint: String?, installations: [SkillInstallation])] = [:]
 

@@ -124,42 +124,6 @@ final class ReefwardTests: XCTestCase {
         model.dismissRegistryResetBackupPath()
     }
 
-    func testFailedInvocationSurfaceReadDisablesExposureLevelWritesEvenWithClaim() {
-        let readFailedWithClaim = HostInvocationSurface(
-            host: .claude,
-            state: .readFailed,
-            unsupportedLevels: [],
-            claimLevel: .fullyExposed
-        )
-
-        XCTAssertTrue(
-            exposureLevelPickerIsDisabled(
-                isApplyingChange: false,
-                surface: readFailedWithClaim
-            ),
-            "配置读取失败时，存在旧主张也必须禁用档位 Picker"
-        )
-    }
-
-    func testPiRestoreControlIsDisabledWhenExtensionCannotWrite() {
-        XCTAssertTrue(piRestoreConfigurationIsDisabled(
-            isApplyingChange: false,
-            health: .missing
-        ))
-        XCTAssertTrue(piRestoreConfigurationIsDisabled(
-            isApplyingChange: false,
-            health: .incompatible(installedVersion: "0")
-        ))
-        XCTAssertFalse(piRestoreConfigurationIsDisabled(
-            isApplyingChange: false,
-            health: .healthy
-        ))
-        XCTAssertTrue(piRestoreConfigurationIsDisabled(
-            isApplyingChange: true,
-            health: .healthy
-        ))
-    }
-
     func testContentViewRecoveryQuitDoesNotCallNSApplicationTerminate() throws {
         let contentView = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()

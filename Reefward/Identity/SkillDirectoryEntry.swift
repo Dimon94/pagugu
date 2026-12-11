@@ -14,12 +14,14 @@ enum ProjectionType: String, Hashable, Sendable {
     case copy
     /// 仓库本体：安装路径即 Skill Source 工作树。
     case repositorySelf
+    case managed
 
     var displayName: String {
         switch self {
         case .symlink: return "软链接"
         case .copy: return "复制"
         case .repositorySelf: return "仓库本体"
+        case .managed: return "受管投影"
         }
     }
 }

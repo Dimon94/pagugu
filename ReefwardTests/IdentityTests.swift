@@ -123,21 +123,20 @@ final class IdentityTests: XCTestCase {
         XCTAssertEqual(hosts, [.codex])
     }
 
-    func testHostAttributionPersonalAgentsGoesToCodexAndPi() {
-        // Personal .agents/skills 是 Codex 与 Pi 的共享根。
+    func testHostAttributionPersonalAgentsGoesToAllReaders() {
         let hosts = HostProfiles.hosts(
             for: "~/.agents/skills/my-skill",
             scope: .personal
         )
-        XCTAssertEqual(hosts, [.codex, .pi])
+        XCTAssertEqual(hosts, [.codex, .pi, .antigravity])
     }
 
-    func testHostAttributionProjectAgentsGoesToCodex() {
+    func testHostAttributionProjectAgentsGoesToCodexAndAntigravity() {
         let hosts = HostProfiles.hosts(
             for: "~/Code/repo/.agents/skills/my-skill",
             scope: .project
         )
-        XCTAssertEqual(hosts, [.codex])
+        XCTAssertEqual(hosts, [.codex, .antigravity])
     }
 
     func testHostAttributionUnknownPathReturnsEmpty() {

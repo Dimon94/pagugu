@@ -1,6 +1,8 @@
 # Reefward 自带 Pi 可见性扩展
 
-Status: accepted
+Status: superseded
+
+Superseded by ADR-0012（repo://docs/adr/0012-unified-managed-projection-and-static-skill-index.md）
 
 Related: repo://GLOSSARY.md、repo://docs/adr/0010-invocation-surface-write-channel-and-host-config-ownership.md、repo://docs/adr/0004-checkout-git-state-and-eligible-update.md
 

@@ -30,6 +30,23 @@ enum DiscoveryOrigin: Sendable, Equatable {
     case projectScanRoot
 }
 
+enum ManagedArtifactKind: String, Codable, Hashable, Sendable {
+    case skillProjection = "skill-projection"
+    case skillIndex = "skill-index"
+}
+
+struct ManagedOwnershipMarker: Codable, Equatable, Hashable, Sendable {
+    static let fileName = ".reefward-managed.json"
+    static let skillIndexDirectoryName = "reefward-skill-index"
+
+    let schemaVersion: Int
+    let kind: ManagedArtifactKind
+    let host: AgentHost
+    let skillSourceKey: String?
+    let repositoryRelativePath: String?
+    let upstreamCheckoutCanonicalPath: String?
+}
+
 /// Discovery Scan 发现的一个候选 Skill（未归因，只产出事实）。
 struct DiscoveredSkill: Sendable, Equatable {
     /// as-found 路径（展示用）。
@@ -38,6 +55,7 @@ struct DiscoveredSkill: Sendable, Equatable {
     let canonicalPath: String
     /// frontmatter `name`；缺失或空白时回退安装目录名（展示元数据，不参与身份）。
     let name: String
+    let description: String
     /// 发现入口。Identity 用它区分安装投影与纯来源 Skill。
     let origin: DiscoveryOrigin
     /// 包含 canonicalPath 的最内层 Git 工作树根的 canonical 路径；不在任何工作树内为 nil（复制投影）。
@@ -45,21 +63,26 @@ struct DiscoveredSkill: Sendable, Equatable {
     /// Skill 目录的确定性内容指纹；nil = 已归因（不需要）或读取不完整（不可参与聚合）。
     /// 只用于复制投影之间的呈现聚合，永不用于来源归因。
     let contentFingerprint: String?
+    let managedMarker: ManagedOwnershipMarker?
 
     init(
         asFoundPath: String,
         canonicalPath: String,
         name: String,
+        description: String = "",
         origin: DiscoveryOrigin = .personalSkillRoot,
         repositoryRootPath: String? = nil,
-        contentFingerprint: String? = nil
+        contentFingerprint: String? = nil,
+        managedMarker: ManagedOwnershipMarker? = nil
     ) {
         self.asFoundPath = asFoundPath
         self.canonicalPath = canonicalPath
         self.name = name
+        self.description = description
         self.origin = origin
         self.repositoryRootPath = repositoryRootPath
         self.contentFingerprint = contentFingerprint
+        self.managedMarker = managedMarker
     }
 }
 

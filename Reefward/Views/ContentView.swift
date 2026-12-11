@@ -5,16 +5,10 @@ import UniformTypeIdentifiers
 // POS: 主窗口内容（Variant F 主从结构，#16 落地目录 IA，#20 落地目录状态短语与静默排序，#27 接线 Update Run）。
 //      左侧：平铺目录——来源仓库行（可收起/展开子 Skill 行，默认展开，chevron 独立热区）
 //      + 无仓库可归行（来源不明）；消费 Skill Read Model 给出的逐态短语与五档顺序；无分组标题、无筛选 UI。
-//      右侧：Skill 详情呈现同名共存组徽标与逐宿主诊断、调用面实时档位与 Unsupported 缺口；
-//      Claude Code 行提供四档、Codex 行提供三档主张切换；读取失败时禁用档位写入；两者共用分歧解决与逐宿主单槽恢复；
-//      Pi 行提供三档切换、单槽恢复、扩展修复入口与 reload 提示；扩展不健康时禁用档位与恢复；
-//      Unsupported segment 禁用；Codex 用户级「仅显式」标明会影响全部 Codex Skill；并呈现状态与检出、安装位置、来源标识、
-//      SKILL.md 原文只读可选中、更新动作；
 //      空选择回欢迎引导。「相关记录」经工具栏「最近活动」承载。
 //      检出卡逐检出提供「更新…」intent（仅 update-available 可用，其余禁用并给出原因）；
 //      确认页列出 Skill Identity、目标检出、branch/upstream、当前 HEAD → 精确 target SHA、behind 数、
 //      影响范围声明与「同一仓库的 N 个 Skill 将一起前进」名单；多 Eligible 检出当次选择不持久化。
-//      结果区统一承载运行反馈、调用面失败与 Pi reload 提示，信息/警示分级、可关闭。
 //      工具栏提供全量手动检查、扫描范围管理与「最近活动」三语义面（摘要、详情、清空确认；
 //      详情标注「当时记录」，失败无 stderr/命令复制/重试，只导航相关 Skill；损坏呈现「历史不可用」）；
 //      Registry 故障由全窗口门面接管，重置后呈现 quarantine 备份路径横幅；
@@ -23,10 +17,6 @@ import UniformTypeIdentifiers
 //      全部视觉常量消费 DesignTokens（repo://Reefward/Views/DesignTokens.swift），不逐组件手写冲突值。
 //      View 只消费 Skill Read Model 与审计投影、只发 AppModel intent，不做 IO。
 // TEST: repo://ReefwardTests/AppModelTests.swift（投影与 intent smoke）；
-//       repo://ReefwardTests/AppModelSurfaceTests.swift（调用面事实投影）；
-//       repo://ReefwardTests/AppModelClaudeConflictTests.swift（Claude 主张、分歧与动作结果）；
-//       repo://ReefwardTests/AppModelCodexTests.swift（Codex 三档、Unsupported、分歧与动作结果）；
-//       repo://ReefwardTests/PiExtensionHealthTests.swift（Pi 扩展健康、修复与档位 intent）；
 //       repo://ReefwardTests/ReefwardTests.swift（ContentView 构造、确认页完整 SHA、DesignTokens、受限恢复退出不直接 terminate）。
 
 struct ContentView: View {
@@ -194,8 +184,6 @@ struct ContentView: View {
                 SkillDetailPanel(
                     entry: entry,
                     nameCollision: model.readModel.nameCollision(for: entry.id),
-                    invocationSurfaces: model.readModel.invocationSurfaces(for: entry.id),
-                    piExtensionHealth: model.piExtensionHealth,
                     checkouts: model.readModel.checkoutCards(for: entry.id.sourceKey),
                     markdown: model.skillMarkdown(canonicalPath: entry.canonicalPath),
                     canStartUpdate: model.canStartUpdateRun,
@@ -207,24 +195,6 @@ struct ContentView: View {
                             eligibleCheckoutPaths: model.eligibleUpdateCheckoutPaths(for: entry.id),
                             preselectedCheckoutPath: checkoutPath
                         )
-                    },
-                    setExposureLevel: { host, level in
-                        _ = await model.setExposureLevel(level, for: entry.id, host: host)
-                    },
-                    setPiExposureLevel: { level in
-                        _ = await model.setPiExposureLevel(level, for: entry.id)
-                    },
-                    installOrUpdatePiExtension: {
-                        _ = await model.installOrUpdatePiExtension()
-                    },
-                    reapplyClaim: { host in
-                        _ = await model.reapplyVisibilityClaim(for: entry.id, host: host)
-                    },
-                    adoptDiskConfiguration: { host in
-                        _ = await model.adoptDiskConfiguration(for: entry.id, host: host)
-                    },
-                    restoreConfiguration: { host in
-                        _ = await model.restoreConfiguration(for: host)
                     },
                     deleteMapping: { path in
                         _ = await model.deleteSourceMapping(installationCanonicalPath: path)
@@ -246,9 +216,6 @@ struct ContentView: View {
                 UnattributedInstallationPanel(
                     item: item,
                     nameCollision: model.readModel.nameCollision(forUnattributedInstallationID: item.id),
-                    invocationSurfaces: model.readModel.invocationSurfaces(
-                        forUnattributedInstallationID: item.id
-                    ),
                     markdown: model.skillMarkdown(canonicalPath: item.canonicalPath)
                 )
             } else {
@@ -266,7 +233,6 @@ struct ContentView: View {
     }
 }
 
-// MARK: - 结果区（运行结果、恢复信息与调用面动作失败）
 // 信息/警示分级、可关闭；同一动作不出现第二处反馈样式。
 
 private struct ResultAreaView: View {
@@ -275,9 +241,8 @@ private struct ResultAreaView: View {
     private var hasBanner: Bool {
         model.registryResetBackupPath != nil || model.checkRunProgress != nil
             || model.checkRunSummary != nil || model.updateResult != nil
-            || model.piReloadRequired
             || model.updateRefreshFailure != nil || model.projectScanRootError != nil
-            || model.sourceMappingError != nil || model.visibilityClaimError != nil
+            || model.sourceMappingError != nil
     }
 
     var body: some View {
@@ -299,14 +264,6 @@ private struct ResultAreaView: View {
                     icon: "checkmark.circle",
                     text: "Registry 已重置为空。原文件备份在：\(backupPath)",
                     onDismiss: { model.dismissRegistryResetBackupPath() }
-                )
-            }
-            if model.piReloadRequired {
-                ResultBanner(
-                    level: .warning,
-                    icon: "arrow.clockwise",
-                    text: "Pi 配置已更新。请在 Pi 中运行 /reload 或重启 Pi 后生效。",
-                    onDismiss: { model.dismissPiReloadReminder() }
                 )
             }
             if let progress = model.checkRunProgress {
@@ -353,14 +310,6 @@ private struct ResultAreaView: View {
                     icon: "exclamationmark.triangle",
                     text: "无法保存来源映射：\(error.reason)",
                     onDismiss: { model.clearSourceMappingError() }
-                )
-            }
-            if let error = model.visibilityClaimError {
-                ResultBanner(
-                    level: .failure,
-                    icon: "xmark.circle",
-                    text: "调用面操作失败：\(error.reason)",
-                    onDismiss: { model.clearVisibilityClaimError() }
                 )
             }
     }
@@ -764,8 +713,10 @@ private struct RegistryRecoveryView: View {
                     .textSelection(.enabled)
             }
         } actions: {
-            Button("重置为空 Registry", role: .destructive) {
-                showsResetConfirmation = true
+            if recovery.kind != .migrationRequired {
+                Button("重置为空 Registry", role: .destructive) {
+                    showsResetConfirmation = true
+                }
             }
             Button("退出自行修复") {
                 quit()
@@ -785,6 +736,8 @@ private struct RegistryRecoveryView: View {
         switch recovery.kind {
         case .corrupt:
             return "Registry 已损坏。原文件已保留。你可以重置为空 Registry，或退出后自行修复。"
+        case .migrationRequired:
+            return "Registry v2 需要迁移。请退出并使用支持迁移的 Reefward 版本。"
         case .unknownFutureVersion:
             return "Registry 来自更新版本。请升级 Reefward，或退出后自行修复。应用不会覆写该文件。"
         case .externallyModified:
@@ -1156,20 +1109,12 @@ private struct SkillSourcePanel: View {
 private struct SkillDetailPanel: View {
     let entry: SkillDirectoryEntry
     let nameCollision: NameCollisionReadModel?
-    let invocationSurfaces: [HostInvocationSurface]
-    let piExtensionHealth: PiExtensionHealth
     let checkouts: [CheckoutCardReadModel]
     let markdown: String?
     let canStartUpdate: Bool
     let updateDisabledReason: String
     let isPreparingUpdate: Bool
     let startUpdate: (String?) -> Void
-    let setExposureLevel: (AgentHost, ExposureLevel) async -> Void
-    let setPiExposureLevel: (ExposureLevel) async -> Void
-    let installOrUpdatePiExtension: () async -> Void
-    let reapplyClaim: (AgentHost) async -> Void
-    let adoptDiskConfiguration: (AgentHost) async -> Void
-    let restoreConfiguration: (AgentHost) async -> Void
     let deleteMapping: (String) async -> Void
 
     var body: some View {
@@ -1184,17 +1129,6 @@ private struct SkillDetailPanel: View {
                 if let nameCollision {
                     NameCollisionBlock(collision: nameCollision)
                 }
-
-                InvocationSurfaceBlock(
-                    surfaces: invocationSurfaces,
-                    piExtensionHealth: piExtensionHealth,
-                    setExposureLevel: setExposureLevel,
-                    setPiExposureLevel: setPiExposureLevel,
-                    installOrUpdatePiExtension: installOrUpdatePiExtension,
-                    reapplyClaim: reapplyClaim,
-                    adoptDiskConfiguration: adoptDiskConfiguration,
-                    restoreConfiguration: restoreConfiguration
-                )
 
                 CheckoutStatusBlock(
                     checkouts: checkouts,
@@ -1258,304 +1192,6 @@ private struct NameCollisionBlock: View {
                     .font(DesignTokens.Fonts.rowTitle)
                     .fixedSize(horizontal: false, vertical: true)
             }
-        }
-    }
-}
-
-// MARK: - 详情块：调用面（实时文件事实 + Claude Code/Codex 显式主张动作）
-
-// 配置读取失败时必须 fail-close。旧主张不能重新开放写入控件。
-// TEST: repo://ReefwardTests/ReefwardTests.swift::testFailedInvocationSurfaceReadDisablesExposureLevelWritesEvenWithClaim
-func exposureLevelPickerIsDisabled(
-    isApplyingChange: Bool,
-    surface: HostInvocationSurface
-) -> Bool {
-    guard !isApplyingChange else { return true }
-    if case .readFailed = surface.state { return true }
-    return false
-}
-
-// Pi 恢复与档位切换共用扩展健康门。AppModel 在执行点仍会实时重查。
-// TEST: repo://ReefwardTests/ReefwardTests.swift::testPiRestoreControlIsDisabledWhenExtensionCannotWrite
-func piRestoreConfigurationIsDisabled(
-    isApplyingChange: Bool,
-    health: PiExtensionHealth
-) -> Bool {
-    isApplyingChange || !health.allowsVisibilityWrites
-}
-
-private struct InvocationSurfaceBlock: View {
-    let surfaces: [HostInvocationSurface]
-    let piExtensionHealth: PiExtensionHealth?
-    let setExposureLevel: ((AgentHost, ExposureLevel) async -> Void)?
-    let setPiExposureLevel: ((ExposureLevel) async -> Void)?
-    let installOrUpdatePiExtension: (() async -> Void)?
-    let reapplyClaim: ((AgentHost) async -> Void)?
-    let adoptDiskConfiguration: ((AgentHost) async -> Void)?
-    let restoreConfiguration: ((AgentHost) async -> Void)?
-    @State private var isApplyingChange = false
-    @State private var isApplyingPiChange = false
-
-    init(
-        surfaces: [HostInvocationSurface],
-        piExtensionHealth: PiExtensionHealth? = nil,
-        setExposureLevel: ((AgentHost, ExposureLevel) async -> Void)? = nil,
-        setPiExposureLevel: ((ExposureLevel) async -> Void)? = nil,
-        installOrUpdatePiExtension: (() async -> Void)? = nil,
-        reapplyClaim: ((AgentHost) async -> Void)? = nil,
-        adoptDiskConfiguration: ((AgentHost) async -> Void)? = nil,
-        restoreConfiguration: ((AgentHost) async -> Void)? = nil
-    ) {
-        self.surfaces = surfaces
-        self.piExtensionHealth = piExtensionHealth
-        self.setExposureLevel = setExposureLevel
-        self.setPiExposureLevel = setPiExposureLevel
-        self.installOrUpdatePiExtension = installOrUpdatePiExtension
-        self.reapplyClaim = reapplyClaim
-        self.adoptDiskConfiguration = adoptDiskConfiguration
-        self.restoreConfiguration = restoreConfiguration
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: DesignTokens.Space.block) {
-            Text("调用面（Invocation Surface）")
-                .font(DesignTokens.Fonts.heading)
-            if surfaces.isEmpty {
-                Text("未安装到任何 Agent Host。")
-                    .font(DesignTokens.Fonts.caption)
-                    .foregroundStyle(DesignTokens.Status.neutral)
-            }
-            ForEach(surfaces) { surface in
-                VStack(alignment: .leading, spacing: DesignTokens.Space.row) {
-                    HStack {
-                        Text(surface.host.displayName)
-                            .font(DesignTokens.Fonts.rowTitle)
-                        Spacer()
-                        Text(stateText(surface.state))
-                            .font(DesignTokens.Fonts.rowTitle)
-                            .foregroundStyle(stateColor(surface))
-                    }
-                    if surface.host != .pi, setExposureLevel != nil {
-                        hostControls(for: surface)
-                    }
-                    if surface.host == .codex {
-                        Text("“仅显式”写入 Codex 用户级策略，会影响所有 Codex Skill；刷新后各 Skill 按磁盘事实重新呈现。")
-                            .font(DesignTokens.Fonts.caption)
-                            .foregroundStyle(DesignTokens.Status.neutral)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    if surface.host == .pi, setPiExposureLevel != nil,
-                       let piExtensionHealth {
-                        piControls(for: surface, health: piExtensionHealth)
-                    }
-                    if !surface.unsupportedLevels.isEmpty {
-                        Text("档位缺口：" + surface.unsupportedLevels
-                            .map { "\($0.displayName)（Unsupported）" }
-                            .joined(separator: "、"))
-                            .font(DesignTokens.Fonts.caption)
-                            .foregroundStyle(DesignTokens.Status.warning)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                .padding(DesignTokens.Space.cardPadding)
-                .background(
-                    DesignTokens.Surface.card,
-                    in: RoundedRectangle(cornerRadius: DesignTokens.Radius.card)
-                )
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func hostControls(for surface: HostInvocationSurface) -> some View {
-        Picker(
-            "主张档位",
-            selection: Binding(
-                get: { selectedLevel(for: surface) },
-                set: { level in
-                    guard let setExposureLevel,
-                          !surface.unsupportedLevels.contains(level) else { return }
-                    runHostAction { await setExposureLevel(surface.host, level) }
-                }
-            )
-        ) {
-            ForEach(ExposureLevel.allCases, id: \.self) { level in
-                Text(level.displayName)
-                    .tag(level)
-                    .disabled(surface.unsupportedLevels.contains(level))
-            }
-        }
-        .pickerStyle(.segmented)
-        .disabled(
-            exposureLevelPickerIsDisabled(
-                isApplyingChange: isApplyingChange,
-                surface: surface
-            )
-        )
-
-        if let claimLevel = surface.claimLevel {
-            Text("当前主张：\(claimLevel.displayName)")
-                .font(DesignTokens.Fonts.caption)
-                .foregroundStyle(DesignTokens.Status.neutral)
-        } else {
-            Text("尚无主张；当前显示磁盘配置。")
-                .font(DesignTokens.Fonts.caption)
-                .foregroundStyle(DesignTokens.Status.neutral)
-        }
-
-        if surface.hasDivergence {
-            VStack(alignment: .leading, spacing: DesignTokens.Space.inline) {
-                Label("主张与配置不一致", systemImage: "exclamationmark.triangle.fill")
-                    .font(DesignTokens.Fonts.rowTitle)
-                    .foregroundStyle(DesignTokens.Status.warning)
-                Text("磁盘配置：\(stateText(surface.state))；当前主张：\(surface.claimLevel?.displayName ?? "无")。")
-                    .font(DesignTokens.Fonts.caption)
-                    .fixedSize(horizontal: false, vertical: true)
-                HStack {
-                    if let reapplyClaim {
-                        Button("重新应用主张") {
-                            runHostAction { await reapplyClaim(surface.host) }
-                        }
-                    }
-                    if let adoptDiskConfiguration {
-                        Button("采用磁盘配置") {
-                            runHostAction { await adoptDiskConfiguration(surface.host) }
-                        }
-                    }
-                }
-                .disabled(isApplyingChange)
-            }
-            .padding(DesignTokens.Space.block)
-            .background(
-                DesignTokens.Surface.bannerTint(DesignTokens.Status.warning),
-                in: RoundedRectangle(cornerRadius: DesignTokens.Radius.inset)
-            )
-        }
-
-        if let restoreConfiguration {
-            Button("恢复 \(surface.host.displayName) 配置", systemImage: "arrow.uturn.backward") {
-                runHostAction { await restoreConfiguration(surface.host) }
-            }
-            .disabled(isApplyingChange)
-            .help("用最近一次 Reefward 写入前的单槽备份恢复 \(surface.host.displayName) 用户配置。")
-        }
-    }
-
-    @ViewBuilder
-    private func piControls(
-        for surface: HostInvocationSurface,
-        health: PiExtensionHealth
-    ) -> some View {
-        if let recoverySuggestion = health.recoverySuggestion {
-            VStack(alignment: .leading, spacing: DesignTokens.Space.inline) {
-                Label("Pi 扩展需要修复", systemImage: "exclamationmark.triangle.fill")
-                    .font(DesignTokens.Fonts.rowTitle)
-                    .foregroundStyle(DesignTokens.Status.warning)
-                Text(recoverySuggestion)
-                    .font(DesignTokens.Fonts.caption)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(DesignTokens.Space.block)
-            .background(
-                DesignTokens.Surface.bannerTint(DesignTokens.Status.warning),
-                in: RoundedRectangle(cornerRadius: DesignTokens.Radius.inset)
-            )
-        }
-
-        Picker(
-            "Pi 档位",
-            selection: Binding(
-                get: { currentLevel(for: surface) ?? .fullyExposed },
-                set: { level in
-                    guard let setPiExposureLevel else { return }
-                    runPiAction { await setPiExposureLevel(level) }
-                }
-            )
-        ) {
-            ForEach(
-                ExposureLevel.allCases.filter { !surface.unsupportedLevels.contains($0) },
-                id: \.self
-            ) { level in
-                Text(level.displayName).tag(level)
-            }
-        }
-        .pickerStyle(.segmented)
-        .disabled(
-            isApplyingPiChange || !health.allowsVisibilityWrites ||
-                currentLevel(for: surface) == nil
-        )
-
-        if case .readFailed = surface.state {
-            Text("请修复或删除 ~/.pi/agent/reefward/visibility.json 后重试。")
-                .font(DesignTokens.Fonts.caption)
-                .foregroundStyle(DesignTokens.Status.warning)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-
-        if let restoreConfiguration {
-            Button("恢复 Pi 配置", systemImage: "arrow.uturn.backward") {
-                runPiAction { await restoreConfiguration(.pi) }
-            }
-            .disabled(piRestoreConfigurationIsDisabled(
-                isApplyingChange: isApplyingPiChange,
-                health: health
-            ))
-            .help("用最近一次 Reefward 写入前的单槽备份恢复 Pi 可见性配置。")
-        }
-
-        Text("切换后请在 Pi 中运行 /reload 或重启 Pi。")
-            .font(DesignTokens.Fonts.caption)
-            .foregroundStyle(DesignTokens.Status.neutral)
-
-        if let installOrUpdatePiExtension {
-            Button("安装/更新 Pi 扩展", systemImage: "shippingbox.and.arrow.backward") {
-                runPiAction { await installOrUpdatePiExtension() }
-            }
-            .disabled(isApplyingPiChange)
-            .help("幂等安装或升级 ~/.pi/agent/extensions/reefward-visibility/index.ts。")
-        }
-    }
-
-    private func selectedLevel(for surface: HostInvocationSurface) -> ExposureLevel {
-        surface.claimLevel ?? currentLevel(for: surface) ?? .fullyExposed
-    }
-
-    private func currentLevel(for surface: HostInvocationSurface) -> ExposureLevel? {
-        switch surface.state {
-        case .level(let level), .unsupported(let level): return level
-        case .readFailed: return nil
-        }
-    }
-
-    private func runHostAction(_ action: @escaping () async -> Void) {
-        isApplyingChange = true
-        Task {
-            await action()
-            isApplyingChange = false
-        }
-    }
-
-    private func runPiAction(_ action: @escaping () async -> Void) {
-        isApplyingPiChange = true
-        Task {
-            await action()
-            isApplyingPiChange = false
-        }
-    }
-
-    private func stateText(_ state: HostInvocationSurfaceState) -> String {
-        switch state {
-        case .level(let level): return level.displayName
-        case .unsupported(let level): return "\(level.displayName)（Unsupported）"
-        case .readFailed: return "读取失败"
-        }
-    }
-
-    private func stateColor(_ surface: HostInvocationSurface) -> Color {
-        if surface.hasDivergence { return DesignTokens.Status.warning }
-        switch surface.state {
-        case .level: return DesignTokens.Status.neutral
-        case .unsupported, .readFailed: return DesignTokens.Status.warning
         }
     }
 }
@@ -1807,7 +1443,6 @@ private struct CheckoutCard: View {
 private struct UnattributedInstallationPanel: View {
     let item: UnattributedInstallationItem
     let nameCollision: NameCollisionReadModel?
-    let invocationSurfaces: [HostInvocationSurface]
     let markdown: String?
 
     var body: some View {
@@ -1822,8 +1457,6 @@ private struct UnattributedInstallationPanel: View {
                 if let nameCollision {
                     NameCollisionBlock(collision: nameCollision)
                 }
-
-                InvocationSurfaceBlock(surfaces: invocationSurfaces)
 
                 InstallationsBlock(installations: item.installations)
 
@@ -1934,6 +1567,7 @@ private struct InstallationsBlock: View {
         case .symlink: return " · 已归因到本来源"
         case .repositorySelf: return " · 安装路径即来源工作树"
         case .copy: return " · 来源不明"
+        case .managed: return ""
         }
     }
 }
