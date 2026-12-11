@@ -562,7 +562,8 @@ final class ControlPlaneE2ETests: XCTestCase {
         try fixture.write("我的规则\r\n末行保留换行\n", at: rule)
         var groups = [gid_t](repeating: 0, count: Int(getgroups(0, nil)))
         XCTAssertEqual(getgroups(Int32(groups.count), &groups), Int32(groups.count))
-        let group = groups.first { $0 != 0 && $0 != getegid() } ?? getegid()
+        let effectiveGroup: gid_t = getegid()
+        let group: gid_t = groups.first(where: { $0 != 0 && $0 != effectiveGroup }) ?? effectiveGroup
         XCTAssertEqual(chown(rule.path, uid_t.max, group), 0)
         try FileManager.default.setAttributes([.posixPermissions: 0o640], ofItemAtPath: rule.path)
         let commentName = "com.apple.metadata:kMDItemFinderComment"
