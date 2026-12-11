@@ -47,14 +47,12 @@ final class ManagedProjectionTests: XCTestCase {
         XCTAssertEqual(try fixture.snapshot(fixture.home), homeBefore)
         XCTAssertEqual(try fixture.snapshot(fixture.checkout), upstreamBefore)
 
-        let desired = fixture.desired("guide", levels: preview.targetLevelsByHost.merging(
-            [.antigravity: .indexed], uniquingKeysWith: { current, _ in current }
-        ))
+        let desired = fixture.desired("guide", levels: preview.targetLevelsByHost)
         let report = try reconciler.executeTakeover(preview: preview, desiredSkills: [desired], indexModes: [:], homeDirectory: fixture.home)
 
         XCTAssertTrue(report.conflicts.isEmpty)
         XCTAssertGreaterThan(report.writeOperationsCount, 0)
-        XCTAssertEqual(report.indexedCountByHost, [.claude: 1, .codex: 1, .pi: 1])
+        XCTAssertEqual(report.indexedCountByHost, [.claude: 1, .codex: 1, .pi: 1, .antigravity: 1])
         for host in Fixture.hosts {
             let target = fixture.target(host, "guide")
             let marker = try JSONDecoder().decode(ManagedOwnershipMarker.self, from: Data(
@@ -74,7 +72,7 @@ final class ManagedProjectionTests: XCTestCase {
             )
         }
         XCTAssertFalse(FileManager.default.fileExists(atPath: shared.path))
-        XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.home.appendingPathComponent(".gemini").path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: fixture.home.appendingPathComponent(".gemini/GEMINI.md").path))
         XCTAssertEqual(try fixture.linkTarget(project), fixture.upstream("guide").path)
         XCTAssertEqual(try fixture.snapshot(fixture.checkout), upstreamBefore)
     }
@@ -94,7 +92,7 @@ final class ManagedProjectionTests: XCTestCase {
         let catalogBefore = try fixture.text(fixture.target(.codex, "\(index)/catalog.tsv"))
         XCTAssertEqual(catalogBefore.split(separator: "\n").map { $0.split(separator: "\t")[0] }, ["name", "alpha", "guide"])
 
-        let mixed = fixture.desired("guide", levels: [.codex: .direct, .claude: .manualOnly, .pi: .disabled])
+        let mixed = fixture.desired("guide", levels: [.codex: .direct, .claude: .manualOnly, .pi: .disabled, .antigravity: .manualOnly])
         let switched = try reconciler.reconcile(desiredSkills: [mixed, alpha], indexModes: [:], homeDirectory: fixture.home)
 
         XCTAssertTrue(switched.conflicts.isEmpty)
@@ -108,7 +106,7 @@ final class ManagedProjectionTests: XCTestCase {
         }
         XCTAssertEqual(try Data(contentsOf: indexSkillPath), indexSkillBefore)
 
-        let manual = fixture.desired("guide", levels: [.claude: .manualOnly, .codex: .manualOnly, .pi: .manualOnly])
+        let manual = fixture.desired("guide", levels: [.claude: .manualOnly, .codex: .manualOnly, .pi: .manualOnly, .antigravity: .manualOnly])
         let first = try reconciler.reconcile(desiredSkills: [manual], indexModes: [:], homeDirectory: fixture.home)
         XCTAssertTrue(first.conflicts.isEmpty)
         for host in Fixture.hosts {
@@ -310,7 +308,7 @@ final class ManagedProjectionTests: XCTestCase {
     }
 
     struct Fixture {
-        static let hosts: [AgentHost] = [.claude, .codex, .pi]
+        static let hosts: [AgentHost] = [.claude, .codex, .pi, .antigravity]
 
         let dir: URL
         var home: URL { dir.appendingPathComponent("home") }
@@ -321,13 +319,13 @@ final class ManagedProjectionTests: XCTestCase {
         }
 
         func target(_ host: AgentHost, _ path: String) -> URL {
-            let roots: [AgentHost: String] = [.claude: ".claude/skills", .codex: ".codex/skills", .pi: ".pi/agent/skills"]
+            let roots: [AgentHost: String] = [.claude: ".claude/skills", .codex: ".codex/skills", .pi: ".pi/agent/skills", .antigravity: ".gemini/config/skills"]
             return home.appendingPathComponent(roots[host]!).appendingPathComponent(path)
         }
 
         func desired(
             _ skill: String, slug: String? = nil,
-            levels: [AgentHost: ExposureLevel] = [.claude: .indexed, .codex: .indexed, .pi: .indexed],
+            levels: [AgentHost: ExposureLevel] = [.claude: .indexed, .codex: .indexed, .pi: .indexed, .antigravity: .indexed],
             confirmedSharedLinks: [ManagedSkillRecord.ConfirmedSharedLink] = []
         ) -> DesiredManagedSkill {
             DesiredManagedSkill(

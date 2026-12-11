@@ -2,7 +2,7 @@
 
 Status: accepted
 
-Related: [Epic #70](https://github.com/Dimon94/reefward/issues/70)、[Spec #79](https://github.com/Dimon94/reefward/issues/79)、[Spec #71](https://github.com/Dimon94/reefward/issues/71)、[双视图实证 #68](https://github.com/Dimon94/reefward/issues/68)、[旧写通道退出 #69](https://github.com/Dimon94/reefward/issues/69)、repo://docs/adr/0008-app-registry-persistence-contract.md
+Related: [Epic #70](https://github.com/Dimon94/reefward/issues/70)、[Spec #79](https://github.com/Dimon94/reefward/issues/79)、[Spec #84](https://github.com/Dimon94/reefward/issues/84)、[Spec #71](https://github.com/Dimon94/reefward/issues/71)、[双视图实证 #68](https://github.com/Dimon94/reefward/issues/68)、[旧写通道退出 #69](https://github.com/Dimon94/reefward/issues/69)、repo://docs/adr/0008-app-registry-persistence-contract.md
 
 ## Context
 
@@ -12,9 +12,9 @@ Related: [Epic #70](https://github.com/Dimon94/reefward/issues/70)、[Spec #79](
 
 ### 1. 专属个人根承载受管投影
 
-Host Profile 持有受管写入资格和唯一目标根。Claude Code 写 `~/.claude/skills`，Codex 写 `~/.codex/skills`，Pi 写 `~/.pi/agent/skills`。共享根 `~/.agents/skills` 供 Codex、Pi 与 Antigravity 发现。受管写入以三处专属根为边界，上游检出始终只读。
+Host Profile 持有受管写入资格和唯一目标根。Claude Code 写 `~/.claude/skills`，Codex 写 `~/.codex/skills`，Pi 写 `~/.pi/agent/skills`，Antigravity 写 `~/.gemini/config/skills`。共享根 `~/.agents/skills` 供 Codex、Pi 与 Antigravity 发现。上游检出始终只读。
 
-已有身份的安装由用户点击「交给 Reefward 接管」发起。预览披露档位、迁入路径以及共享根旧链移除对各宿主的影响。取消保持零写入，确认后先写成功受管投影，再移除已确认且仍关联同一上游的个人安装。来源不明的安装先绑定有效来源。项目安装及上游检出均保留。
+已有身份的安装由用户点击「交给 Reefward 接管」发起。预览披露档位、迁入路径以及共享根旧链移除对各宿主的影响。取消保持零写入，确认后先生成受管投影、可读索引及适用的个人短规则，再移除已确认且仍关联同一上游的个人安装。来源不明的安装先绑定有效来源。项目安装及上游检出均保留。
 
 ### 2. 路线 B 统一四档
 
@@ -31,7 +31,7 @@ Host Profile 持有受管写入资格和唯一目标根。Claude Code 写 `~/.cl
 
 ### 3. 接管记录与调和同步
 
-Registry v3 持有显式接管记录与逐 Skill、逐宿主的可见性主张。接管记录保留来源键、仓内相对路径、上游检出 canonical 路径和投影目录名。全部宿主停用时仍保留接管关系。
+Registry v3 持有显式接管记录与逐 Skill、逐宿主的可见性主张。接管记录保留来源键、仓内相对路径、上游检出 canonical 路径和投影目录名。全部宿主停用时仍保留接管关系。旧 v3 缺少 Antigravity 主张时原样读取，首次启用才新增按需主张。
 
 Registry v3 的 `indexModes` 对象以已验证宿主为键，值为 `catalog` 或 `cliTop5`。旧文档缺字段或宿主缺项时使用静态表。确认切换先保存选择，再调和并检查实际产物。重启、条数降至零及其他 Registry 操作均保留选择。非法宿主或模式进入受限恢复。
 
@@ -45,14 +45,13 @@ Registry v1/v2 迁移保留单份迁移前原字节，原子替换前比对原�
 
 旧宿主配置读写器与内置 Pi 扩展退出应用。启动与重扫只读检测磁盘残留，Claude Code 与 Codex 的共享配置和备份只提供手动清理步骤。「卸载旧扩展」只处理经 Reefward 归属核实的 Pi 独占文件，保留未知归属的扩展。
 
-### 5. 未证实宿主的解锁门槛
+### 5. Antigravity 的个人短规则与请求观测
 
-Antigravity 的个人根为 `~/.gemini/config/skills` 与 `~/.agents/skills`，项目根为 `.agents/skills`。它只参与发现及同名诊断，并显示「运行时未证实 — 已锁定只读」。解锁需要通过 `cua-driver` 驱动 T3 Code 的真实登录态，保存四项可复核证据。
+真实登录态 A1–A4 验证按需发现、初始请求与索引的仅手动零曝光、原生显式调用，以及上游零污染和重扫零写。专属个人根里的索引可能从技能预算裁剪。登录态正反对照及证据适用范围见 repo://docs/evidence/mmf-3-antigravity.md。
 
-1. A1 证明 Agent 能通过技能索引正向发现按需技能。
-2. A2 证明仅手动技能在模型初始请求和索引中零出现。
-3. A3 证明人类可通过宿主原生显式入口调用按需及仅手动技能。
-4. A4 证明上游检出零污染，且相同期望态下二次调和零写操作。
+首次接管或切入 Antigravity 按需搜索前披露 `~/.gemini/GEMINI.md` 及一行固定指引。指引只指向专属根内的索引 `SKILL.md`。索引可用后维护成对的归属标记，保留用户正文与权限。最后一项退出时移除受管段，只有本应用创建且内容仍完全归本应用所有的文件才删除。受管段冲突、路径为软链或原文件发生变化时保留原件，重试成功后才能处理已确认的旧链接。
+
+技能索引面板将磁盘事实与所选原生会话的最近一条完整请求分别呈现。规则进入请求和技能索引被裁剪各自判断，标明请求的来源与时间。不可识别时显示未知。会话正文与观测摘要均不写入 Registry。
 
 ## Consequences
 

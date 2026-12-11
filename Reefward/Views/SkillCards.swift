@@ -252,10 +252,13 @@ private struct TakeoverImpact: View {
             ForEach(preview.replacedPersonalInstallations, id: \.asFoundPath) { link in
                 if link.isSharedAgentsRoot {
                     let hosts = AgentHost.allCases.filter(link.affectedHosts.contains).map(\.displayName)
-                    Text("将移除共享旧链接 \(link.asFoundPath)。\(hosts.joined(separator: "、")) 共读此链接，移除后将失去这个入口。Antigravity 保持只读。")
+                    Text("将移除共享旧链接 \(link.asFoundPath)。\(hosts.joined(separator: "、")) 共读此链接，移除后将失去这个入口。")
                 } else {
                     Text("将替换个人旧链接 \(link.asFoundPath)。")
                 }
+            }
+            if let impact = model.takeoverDiscoveryRuleImpact {
+                DiscoveryRuleDisclosure(impact: impact)
             }
             HStack {
                 Spacer()
@@ -267,6 +270,21 @@ private struct TakeoverImpact: View {
         .font(DesignTokens.Fonts.caption)
         .padding(DesignTokens.Space.cardPadding)
         .background(DesignTokens.Surface.inset, in: RoundedRectangle(cornerRadius: DesignTokens.Radius.inset))
+    }
+}
+
+private struct DiscoveryRuleDisclosure: View {
+    let impact: DiscoveryRuleImpact
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Space.inline) {
+            Text("Antigravity 个人规则将添加一行指引")
+            Text(impact.file.path).textSelection(.enabled)
+            Text(impact.instruction).textSelection(.enabled)
+            Text("最后一个技能退出按需搜索时，Reefward 会移除这段指引，保留已有正文。")
+        }
+        .font(DesignTokens.Fonts.caption)
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -288,7 +306,9 @@ private struct ManagedRow: View {
                                 badge: model.readModel.nameCollision(for: skill.id)?.badgeText, action: open)
                 Spacer()
                 let levels = Set(skill.levelsByHost.values)
-                levelButtons(selection: levels.count == 1 ? levels.first : nil, host: nil)
+                let allVerified = HostProfiles.all.filter { $0.verificationStatus.isWritable }
+                let uniform = levels.count == 1 && skill.levelsByHost.count == allVerified.count
+                levelButtons(selection: uniform ? levels.first : nil, host: nil)
                 ForEach(AgentHost.allCases, id: \.self) { host in
                     hostChip(host)
                 }
@@ -299,8 +319,11 @@ private struct ManagedRow: View {
                         Label("\(reason)。通过真实登录态验证后开放调控。", systemImage: "lock")
                     } else {
                         Text("单独设置 \(host.displayName)")
-                        levelButtons(selection: skill.levelsByHost[host], host: host)
-                        Button(skill.levelsByHost[host] == .disabled ? "启用" : "停用此宿主") {
+                        let level = skill.levelsByHost[host]
+                        if let level {
+                            levelButtons(selection: level, host: host)
+                        }
+                        Button(level == nil || level == .disabled ? "启用" : "停用此宿主") {
                             selectedHost = nil
                             Task { _ = await model.toggleVerifiedHost(host, for: skill.id) }
                         }.disabled(!canChange)
@@ -309,6 +332,15 @@ private struct ManagedRow: View {
                     Button("收起") { selectedHost = nil }
                 }
                 .font(DesignTokens.Fonts.caption).controlSize(.small)
+            }
+            if let preview = model.pendingExposureChange, preview.identity == skill.id {
+                DiscoveryRuleDisclosure(impact: preview.discoveryRule)
+                HStack {
+                    Spacer()
+                    Button("取消") { model.cancelExposureChange() }
+                    Button("确认切换") { Task { await model.confirmExposureChange() } }
+                        .buttonStyle(.borderedProminent).disabled(!canChange)
+                }
             }
             if !skill.isUpstreamAvailable {
                 Text(sourceConflict?.recoverySuggestion ?? "上游目录未找到 · 保留现有投影")
@@ -344,7 +376,7 @@ private struct ManagedRow: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("\(host?.displayName ?? "全部已验证宿主") · \(level.displayName)")
                 .accessibilityAddTraits(selection == level ? .isSelected : [])
-                .help("\(host?.displayName ?? "Claude Code、Codex、Pi")：\(level.explanation)")
+                .help("\(host?.displayName ?? "全部已验证宿主")：\(level.explanation)")
             }
         }
         .font(DesignTokens.Fonts.caption)
@@ -355,23 +387,31 @@ private struct ManagedRow: View {
     private func hostChip(_ host: AgentHost) -> some View {
         let locked = skill.verificationStatus(for: host)?.isWritable == false
         let level = skill.levelsByHost[host]
-        let conflict = skill.conflicts.contains {
+        let conflict = skill.conflicts.first {
             $0.host == host && $0.reason != .upstreamMissing && $0.reason != .upstreamSourceMismatch
         }
-        let status = locked ? "运行时未证实 — 已锁定只读" : conflict ? "目录冲突" : level?.displayName ?? "未知"
+        let status: String = if locked {
+            "运行时未证实 — 已锁定只读"
+        } else if let conflict {
+            conflict.reason == .discoveryRuleConflict ? "个人规则冲突" : "目录冲突"
+        } else {
+            level?.displayName ?? "未启用"
+        }
         return Button {
             selectedHost = selectedHost == host ? nil : host
         } label: {
             HStack(spacing: DesignTokens.Space.tight) {
                 if locked { Image(systemName: "lock.fill") }
-                if conflict { Image(systemName: "exclamationmark.triangle") }
+                if conflict != nil { Image(systemName: "exclamationmark.triangle") }
                 Text(host.displayName)
                 if Set(skill.levelsByHost.values).count > 1, let level {
                     Text(level.displayName)
+                } else if level == nil, !locked {
+                    Text("未启用")
                 }
             }
             .font(DesignTokens.Fonts.captionSmall)
-            .foregroundStyle(conflict ? DesignTokens.Status.warning : level == .disabled || locked ? .secondary : .primary)
+            .foregroundStyle(conflict != nil ? DesignTokens.Status.warning : level == .disabled || locked ? .secondary : .primary)
             .padding(.horizontal, DesignTokens.Space.row).padding(.vertical, DesignTokens.Space.inline)
             .background(DesignTokens.Surface.inset, in: Capsule())
         }

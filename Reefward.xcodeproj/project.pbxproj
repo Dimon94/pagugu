@@ -21,6 +21,7 @@
 		D21000000000000000000003 /* CheckRun.swift in Sources */ = {isa = PBXBuildFile; fileRef = D21000000000000000000004 /* CheckRun.swift */; };
 		D15A00000000000000000051 /* SkillReadModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = D15A00000000000000000052 /* SkillReadModel.swift */; };
 		D15A00000000000000000053 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = D15A00000000000000000054 /* AppModel.swift */; };
+		D84000000000000000000003 /* AntigravityRequest.swift in Sources */ = {isa = PBXBuildFile; fileRef = D84000000000000000000004 /* AntigravityRequest.swift */; };
 		D15A00000000000000000041 /* SkillDirectory.swift in Sources */ = {isa = PBXBuildFile; fileRef = D15A00000000000000000042 /* SkillDirectory.swift */; };
 		D15A00000000000000000031 /* HostProfile.swift in Sources */ = {isa = PBXBuildFile; fileRef = D15A00000000000000000032 /* HostProfile.swift */; };
 		D51000000000000000000005 /* NameCollision.swift in Sources */ = {isa = PBXBuildFile; fileRef = D51000000000000000000006 /* NameCollision.swift */; };
@@ -43,6 +44,7 @@
 		CDE08E3A518542BEA51C0A66 /* DesignTokens.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0EE47A618DB4F209DF3EA72 /* DesignTokens.swift */; };
 		BC4D31A5D738A9E6AAAB55E0 /* AppIdentity.swift in Sources */ = {isa = PBXBuildFile; fileRef = ADA80321424BDF5F1BDE07CA /* AppIdentity.swift */; };
 		D81000000000000000000001 /* ProjectionDisk.swift in Sources */ = {isa = PBXBuildFile; fileRef = D81000000000000000000002 /* ProjectionDisk.swift */; };
+		D84000000000000000000001 /* DiscoveryRule.swift in Sources */ = {isa = PBXBuildFile; fileRef = D84000000000000000000002 /* DiscoveryRule.swift */; };
 		D81000000000000000000003 /* SkillIndex.swift in Sources */ = {isa = PBXBuildFile; fileRef = D81000000000000000000004 /* SkillIndex.swift */; };
 		D57000000000000000000001 /* ManagedProjection.swift in Sources */ = {isa = PBXBuildFile; fileRef = D57000000000000000000002 /* ManagedProjection.swift */; };
 		D57000000000000000000003 /* LegacyResidue.swift in Sources */ = {isa = PBXBuildFile; fileRef = D57000000000000000000004 /* LegacyResidue.swift */; };
@@ -104,6 +106,7 @@
 		D21000000000000000000004 /* CheckRun.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = CheckRun.swift; path = Runs/CheckRun.swift; sourceTree = "<group>"; };
 		D15A00000000000000000052 /* SkillReadModel.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = SkillReadModel.swift; path = AppModel/SkillReadModel.swift; sourceTree = "<group>"; };
 		D15A00000000000000000054 /* AppModel.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = AppModel.swift; path = AppModel/AppModel.swift; sourceTree = "<group>"; };
+		D84000000000000000000004 /* AntigravityRequest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AntigravityRequest.swift; path = AppModel/AntigravityRequest.swift; sourceTree = "<group>"; };
 		D15A00000000000000000042 /* SkillDirectory.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = SkillDirectory.swift; path = Identity/SkillDirectory.swift; sourceTree = "<group>"; };
 		D15A00000000000000000032 /* HostProfile.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = HostProfile.swift; path = HostProfile/HostProfile.swift; sourceTree = "<group>"; };
 		D51000000000000000000006 /* NameCollision.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = NameCollision.swift; path = HostProfile/NameCollision.swift; sourceTree = "<group>"; };
@@ -136,6 +139,7 @@
 		EB276212EDA4A0A7BA4C448F /* Reefward.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Reefward.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		EE34382C914BCF5B40B37632 /* Cocoa.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Cocoa.framework; path = Platforms/MacOSX.platform/Developer/SDKs/MacOSX10.15.sdk/System/Library/Frameworks/Cocoa.framework; sourceTree = DEVELOPER_DIR; };
 		D81000000000000000000002 /* ProjectionDisk.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ProjectionDisk.swift; path = ManagedProjection/ProjectionDisk.swift; sourceTree = "<group>"; };
+		D84000000000000000000002 /* DiscoveryRule.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = DiscoveryRule.swift; path = ManagedProjection/DiscoveryRule.swift; sourceTree = "<group>"; };
 		D81000000000000000000004 /* SkillIndex.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SkillIndex.swift; path = ManagedProjection/SkillIndex.swift; sourceTree = "<group>"; };
 		D57000000000000000000002 /* ManagedProjection.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ManagedProjection.swift; path = ManagedProjection/ManagedProjection.swift; sourceTree = "<group>"; };
 		D57000000000000000000004 /* LegacyResidue.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = LegacyResidue.swift; path = LegacyResidue/LegacyResidue.swift; sourceTree = "<group>"; };
@@ -226,6 +230,7 @@
 				D57000000000000000000002 /* ManagedProjection.swift */,
 				D81000000000000000000004 /* SkillIndex.swift */,
 				D81000000000000000000002 /* ProjectionDisk.swift */,
+				D84000000000000000000002 /* DiscoveryRule.swift */,
 				D80000000000000000000004 /* SkillIndexRow.swift */,
 				D80000000000000000000002 /* SkillSearch.swift */,
 				D57000000000000000000004 /* LegacyResidue.swift */,
@@ -234,6 +239,7 @@
 				D15A00000000000000000042 /* SkillDirectory.swift */,
 				D15A00000000000000000052 /* SkillReadModel.swift */,
 				D15A00000000000000000054 /* AppModel.swift */,
+				D84000000000000000000004 /* AntigravityRequest.swift */,
 				D19000000000000000000004 /* GitClient.swift */,
 				D19000000000000000000006 /* CheckoutEligibility.swift */,
 				D21000000000000000000004 /* CheckRun.swift */,
@@ -399,6 +405,7 @@
 				D57000000000000000000001 /* ManagedProjection.swift in Sources */,
 				D81000000000000000000003 /* SkillIndex.swift in Sources */,
 				D81000000000000000000001 /* ProjectionDisk.swift in Sources */,
+				D84000000000000000000001 /* DiscoveryRule.swift in Sources */,
 				D80000000000000000000003 /* SkillIndexRow.swift in Sources */,
 				D57000000000000000000003 /* LegacyResidue.swift in Sources */,
 				D51000000000000000000005 /* NameCollision.swift in Sources */,
@@ -406,6 +413,7 @@
 				D15A00000000000000000041 /* SkillDirectory.swift in Sources */,
 				D15A00000000000000000051 /* SkillReadModel.swift in Sources */,
 				D15A00000000000000000053 /* AppModel.swift in Sources */,
+				D84000000000000000000003 /* AntigravityRequest.swift in Sources */,
 				D19000000000000000000003 /* GitClient.swift in Sources */,
 				D19000000000000000000005 /* CheckoutEligibility.swift in Sources */,
 				D21000000000000000000003 /* CheckRun.swift in Sources */,

@@ -135,7 +135,7 @@ final class DiscoveryPiRootsTests: XCTestCase {
         }
     }
 
-    func testOnlyVerifiedHostsExposeDedicatedManagedTargets() {
+    func testVerifiedHostsExposeDedicatedManagedTargets() {
         let writableRoots = HostProfiles.all.compactMap { profile in
             profile.verificationStatus.managedTargetRootRelativePath.map { (profile.host, $0) }
         }
@@ -143,13 +143,12 @@ final class DiscoveryPiRootsTests: XCTestCase {
             .claude: ".claude/skills",
             .codex: ".codex/skills",
             .pi: ".pi/agent/skills",
+            .antigravity: ".gemini/config/skills",
         ])
-        XCTAssertEqual(Set(HostProfiles.all.filter { $0.verificationStatus.isWritable }.map(\.host)), [
-            .claude, .codex, .pi,
-        ])
-        let antigravity = HostProfiles.antigravity.verificationStatus
-        XCTAssertEqual(antigravity, .unverified(lockReason: "运行时未证实 — 已锁定只读"))
-        XCTAssertNil(antigravity.managedTargetRootRelativePath)
+        let rulePaths = HostProfiles.all.compactMap { profile in
+            profile.discoveryRuleRelativePath.map { (profile.host, $0) }
+        }
+        XCTAssertEqual(Dictionary(uniqueKeysWithValues: rulePaths), [.antigravity: ".gemini/GEMINI.md"])
     }
 
     @MainActor
