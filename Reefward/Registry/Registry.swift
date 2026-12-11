@@ -1,10 +1,11 @@
 import Foundation
 
 // L3 COORD: Reefward/Registry/Registry.swift
-// INPUT: 用户选择的目录 URL、Personal Skill Root 与 Persistence 的 RegistryDocument。
-// POS: Registry 语义 owner。拥有串行 mutation、护栏、主张生命周期与观察单槽；
+// INPUT: 用户确认的接管记录与档位、目录 URL、Personal Skill Root 和 RegistryDocument。
+// OUTPUT: 持久化成功后发布扫描根、来源映射、观察单槽、接管记录与可见性主张。
+// POS: Registry 语义 owner。负责串行变更、目录护栏与主张生命周期；
 //      不拥有物理 IO、Discovery、映射有效性裁决与 UI。
-// TEST: repo://ReefwardTests/RegistryTests.swift。
+// TEST: repo://ReefwardTests/RegistryTests.swift、repo://ReefwardTests/RegistryV3Tests.swift。
 
 struct ProjectScanRoot: Identifiable, Equatable, Sendable {
     var id: String { canonicalPath }
@@ -88,12 +89,6 @@ enum SourceMappingError: Error, Equatable, Sendable {
 }
 
 actor AppRegistry {
-    enum ManagedWritesUnavailable: LocalizedError {
-        case notImplemented
-
-        var errorDescription: String? { "当前构建尚未实现接管与可见性主张写入。请使用支持接管的 Reefward 版本。" }
-    }
-
     private let persistence: Persistence
     private let audit: AuditEvidence
     private let homeCanonicalPath: String
@@ -211,15 +206,39 @@ actor AppRegistry {
         document?.managedSkills ?? []
     }
 
+    /// L4 IN: initialClaims 属于本次显式接管的 Skill。
+    /// OUT: 首次接管同次保存记录与初始档位。更新接管记录时保留现有档位。
     func upsertManagedSkill(
         _ record: ManagedSkillRecord,
         initialClaims: [VisibilityClaim]
     ) async throws {
-        throw ManagedWritesUnavailable.notImplemented
+        await beginMutation()
+        defer { endMutation() }
+        guard let document else { throw PersistenceError.notLoaded }
+        guard initialClaims.allSatisfy({
+            $0.skillSourceKey == record.skillSourceKey && $0.repositoryRelativePath == record.repositoryRelativePath
+        }) else {
+            throw PersistenceError.invalidDocument
+        }
+
+        var records = document.managedSkills
+        if let index = records.firstIndex(where: {
+            $0.skillSourceKey == record.skillSourceKey && $0.repositoryRelativePath == record.repositoryRelativePath
+        }) {
+            records[index] = record
+            try await saveManagedState(from: document, records: records, replacingClaims: [])
+        } else {
+            records.append(record)
+            try await saveManagedState(from: document, records: records, replacingClaims: initialClaims)
+        }
     }
 
+    /// L4 OUT: 批量替换传入的 Skill × 宿主槽位，其余主张保持。整批持久化成功后更新内存。
     func setVisibilityClaims(_ claims: [VisibilityClaim]) async throws {
-        throw ManagedWritesUnavailable.notImplemented
+        await beginMutation()
+        defer { endMutation() }
+        guard let document else { throw PersistenceError.notLoaded }
+        try await saveManagedState(from: document, records: document.managedSkills, replacingClaims: claims)
     }
 
     func sourceMappings() -> [String: SourceMappingRecord] {
@@ -341,6 +360,26 @@ actor AppRegistry {
             return
         }
         mutationWaiters.removeFirst().resume()
+    }
+
+    private func saveManagedState(
+        from current: RegistryDocument,
+        records: [ManagedSkillRecord],
+        replacingClaims claims: [VisibilityClaim]
+    ) async throws {
+        let replacedSlots = Set(claims.map(VisibilityClaimKey.init))
+        let retainedClaims = current.visibilityClaims.filter { !replacedSlots.contains(VisibilityClaimKey($0)) }
+        let updated = RegistryDocument(
+            schemaVersion: current.schemaVersion,
+            projectScanRoots: current.projectScanRoots,
+            sourceMappings: current.sourceMappings,
+            checkoutObservations: current.checkoutObservations,
+            managedSkills: records,
+            visibilityClaims: retainedClaims + claims
+        )
+        guard updated != current else { return }
+        try await persistence.saveRegistry(updated)
+        document = updated
     }
 
     private func save(documentWithRoots roots: [ProjectScanRootRecord]) async throws {
