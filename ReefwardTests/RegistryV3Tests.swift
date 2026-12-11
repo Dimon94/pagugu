@@ -65,6 +65,36 @@ final class RegistryV3Tests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: registryURL), externalBytes)
     }
 
+    func testV2RejectsClaimsOutsideItsHostExposureMatrixBeforeMigration() async throws {
+        for (host, level) in [("pi", "fullyDisabled"), ("codex", "nameOnly")] {
+            let directory = try temporaryDirectory()
+            let registryURL = directory.appendingPathComponent("registry.json")
+            let original = Data("""
+            {
+                "schemaVersion":2,
+                "projectScanRoots":[],
+                "sourceMappings":{},
+                "checkoutObservations":{},
+                "visibilityClaims":[
+                    {"skillSourceKey":"github.com/Owner/repo","repositoryRelativePath":"alpha","host":"\(host)","exposureLevel":"\(level)"}
+                ]
+            }
+            """.utf8)
+            try original.write(to: registryURL)
+
+            let result = await Persistence(directoryURL: directory).loadRegistry()
+
+            XCTAssertFalse(FileManager.default.fileExists(atPath: registryURL.path), "\(host)/\(level)")
+            XCTAssertTrue(try snapshotURLs(in: directory, version: 2).isEmpty, "\(host)/\(level)")
+            guard case .restricted(let recovery) = result else {
+                XCTFail("Registry v2 的 \(host)/\(level) 应进入受限恢复")
+                continue
+            }
+            XCTAssertEqual(recovery.kind, .corrupt)
+            XCTAssertEqual(try Data(contentsOf: recovery.evidenceURL), original)
+        }
+    }
+
     func testRegistryPersistsTakeoverAndMergesClaimChangesWithoutTouchingOtherSlots() async throws {
         let directory = try temporaryDirectory()
         let registryURL = directory.appendingPathComponent("registry.json")

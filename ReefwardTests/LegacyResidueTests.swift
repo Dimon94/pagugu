@@ -26,6 +26,8 @@ final class LegacyResidueTests: XCTestCase {
             unknownExtension: #"// export const PAGUGU_PI_EXTENSION_VERSION = "1";"#,
             ".pi/agent/extensions/reefward-visibility/custom.txt": "用户文件",
             ".pi/agent/extensions/custom/index.ts": "export default () => {}",
+            ".pi/agent/reefward/visibility.json.reefward-backup-personal": "用户备份\n",
+            ".pi/agent/reefward/visibility.json.reefward-backup-missing.old": "用户旧副本\r\n",
         ], uniquingKeysWith: { _, extra in extra })
         let fixtures = owned.merging(preserved, uniquingKeysWith: { _, extra in extra })
         for (path, contents) in fixtures {
@@ -50,7 +52,6 @@ final class LegacyResidueTests: XCTestCase {
         XCTAssertTrue(remaining.removablePiPaths.isEmpty)
         XCTAssertEqual(remaining.unrecognizedPiExtensionPath, report.unrecognizedPiExtensionPath)
         XCTAssertEqual(remaining.sharedConfigHints, report.sharedConfigHints)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: homeDirectory.appendingPathComponent(".pi/agent/reefward").path))
         for path in owned.keys {
             XCTAssertFalse(FileManager.default.fileExists(atPath: homeDirectory.appendingPathComponent(path).path))
         }

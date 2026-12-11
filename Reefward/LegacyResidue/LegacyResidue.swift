@@ -46,7 +46,10 @@ struct FileSystemLegacyResidueHandler: LegacyResidueHandling {
                     hints.append(hint(.pi, script, "无法核实扩展归属。请核对扩展来源，再手动处理。"))
                 }
             }
-            let visibilityFiles = [visibility].filter(exists) + backups(for: visibility)
+            let visibilityFiles = [visibility].filter(exists) + backups(for: visibility).filter {
+                $0.lastPathComponent == "visibility.json.reefward-backup" ||
+                    $0.lastPathComponent == "visibility.json.reefward-backup-missing"
+            }
             for file in visibilityFiles {
                 if verified && isRegularFileInPlace(file) {
                     removablePiPaths.append(file.path)

@@ -11,5 +11,5 @@
 ## `Persistence.swift` 文件合同（L3）
 
 - `Persistence` 使用 Application Support 或注入目录。`loadRegistry()` 首次读取建立进程内字节基线。缺文件返回空态。schema 版本使用 JSON 整数。可读但损坏的文档转存，未来版本保持原位，两者均进入阻断式受限恢复。Registry v3 持久化显式接管记录与已验证宿主的四档主张。
-- `loadRegistry()` 校验 v1/v2 文档后调用 `migrateRegistry`。迁移后的接管记录为空，v2 档位转换见 repo://docs/adr/0012-unified-managed-projection-and-static-skill-index.md §4。先保留单份 `registry.v<版本>.pre-migration-*.json` 原字节快照，再原子替换。替换前发现外部漂移时保留外部字节并进入 `externallyModified` 受限恢复。快照或替换失败时进入 `writeFailed` 受限恢复。
+- `loadRegistry()` 按来源版本校验 v1/v2 文档。按 repo://docs/adr/0008-app-registry-persistence-contract.md §6，v2 接受 Claude Code 的四档和 Codex 除 `nameOnly` 外的三档。违规主张随原文件转存并进入 `corrupt` 受限恢复。校验通过后按 repo://docs/adr/0012-unified-managed-projection-and-static-skill-index.md §4 转换档位，接管记录为空。先保留单份 `registry.v<版本>.pre-migration-*.json` 原字节快照，再原子替换。替换前发现外部漂移时保留外部字节并进入 `externallyModified` 受限恢复。快照或替换失败时进入 `writeFailed` 受限恢复。
 - Audit v1 按 FIFO 保留最近 200 条。记录以 action 区分来源映射、Check Run terminal 与 Update Run。Update started 无 outcome，success、cancelled、failed 为 terminal，以同一 run ID 关联。failed reason 只接受 schema 自有的九个稳定 wire code，测试锁定该集合与 Runs 的 `UpdateRunFailureReason.rawValue` 一致。确认前失败保存 target 快照，确认后记录保存冻结计划。

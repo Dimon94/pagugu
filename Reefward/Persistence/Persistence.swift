@@ -15,33 +15,47 @@ private struct LegacyRegistryDocument: Decodable {
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let version = try container.decode(Int.self, forKey: .schemaVersion)
+        let projectScanRoots = try container.decode([ProjectScanRootRecord].self, forKey: .projectScanRoots)
+        let sourceMappings = try container.decode([String: SourceMappingRecord].self, forKey: .sourceMappings)
+        let checkoutObservations = try container.decode([String: CheckoutObservation].self, forKey: .checkoutObservations)
         let claims = version == 2
-            ? try container.decode([LegacyVisibilityClaim].self, forKey: .visibilityClaims).map(\.currentClaim)
+            ? try container.decode([LegacyVisibilityClaim].self, forKey: .visibilityClaims)
             : []
+
+        try validateRegistryCollections(
+            projectScanRoots: projectScanRoots,
+            sourceMappings: sourceMappings,
+            checkoutObservations: checkoutObservations
+        )
+        let claimKeys = claims.map(VisibilityClaimKey.init)
+        guard Set(claimKeys).count == claimKeys.count, claims.allSatisfy(\.isValid) else {
+            throw RegistryValidationError.invalidVisibilityClaim
+        }
+
         currentDocument = RegistryDocument(
             schemaVersion: RegistryDocument.currentSchemaVersion,
-            projectScanRoots: try container.decode([ProjectScanRootRecord].self, forKey: .projectScanRoots),
-            sourceMappings: try container.decode([String: SourceMappingRecord].self, forKey: .sourceMappings),
-            checkoutObservations: try container.decode([String: CheckoutObservation].self, forKey: .checkoutObservations),
+            projectScanRoots: projectScanRoots,
+            sourceMappings: sourceMappings,
+            checkoutObservations: checkoutObservations,
             managedSkills: [],
-            visibilityClaims: claims
+            visibilityClaims: claims.map(\.currentClaim)
         )
     }
 }
 
 private struct LegacyVisibilityClaim: Decodable {
     private enum Level: String, Decodable {
-        case direct = "fullyExposed"
-        case indexed = "nameOnly"
-        case manualOnly = "explicitOnly"
-        case disabled = "fullyDisabled"
+        case fullyExposed
+        case nameOnly
+        case explicitOnly
+        case fullyDisabled
 
         var currentLevel: ExposureLevel {
             switch self {
-            case .direct: return .direct
-            case .indexed: return .indexed
-            case .manualOnly: return .manualOnly
-            case .disabled: return .disabled
+            case .fullyExposed: return .direct
+            case .nameOnly: return .indexed
+            case .explicitOnly: return .manualOnly
+            case .fullyDisabled: return .disabled
             }
         }
     }
@@ -51,6 +65,12 @@ private struct LegacyVisibilityClaim: Decodable {
     let host: AgentHost
     private let exposureLevel: Level
 
+    var isValid: Bool {
+        (host == .claude || (host == .codex && exposureLevel != .nameOnly)) &&
+            isNormalizedSkillSourceKey(skillSourceKey) &&
+            isNormalizedRelativePath(repositoryRelativePath)
+    }
+
     var currentClaim: VisibilityClaim {
         VisibilityClaim(
             skillSourceKey: skillSourceKey,
@@ -58,6 +78,14 @@ private struct LegacyVisibilityClaim: Decodable {
             host: host,
             exposureLevel: exposureLevel.currentLevel
         )
+    }
+}
+
+private extension VisibilityClaimKey {
+    init(_ claim: LegacyVisibilityClaim) {
+        skillSourceKey = claim.skillSourceKey
+        repositoryRelativePath = claim.repositoryRelativePath
+        host = claim.host
     }
 }
 
@@ -658,7 +686,6 @@ actor Persistence {
             switch schemaVersion {
             case 1, 2:
                 let document = try decoder.decode(LegacyRegistryDocument.self, from: bytes).currentDocument
-                try document.validate()
                 return migrateRegistry(document, fromVersion: schemaVersion, originalBytes: bytes)
             case RegistryDocument.currentSchemaVersion:
                 let document = try decoder.decode(RegistryDocument.self, from: bytes)
