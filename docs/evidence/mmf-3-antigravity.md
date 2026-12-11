@@ -21,3 +21,15 @@
 本次登录态使用项目根 `.agents/skills`。个人专属根 `~/.gemini/config/skills` 的发现证据来自 [#66 的 Antigravity App 2.39.0 探针](https://github.com/Dimon94/reefward/issues/66#issuecomment-7610915609)。T3 的独立 ACP 实例是否也消费该个人根为 Unknown。项目内软链须留在工作区内，个人根可跟随外部软链。个人根的产品调和、四档界面及共享根冲突保护属于 MMF-3 实施验收。
 
 四项取证解除 [#69 的开工门槛](https://github.com/Dimon94/reefward/issues/69#issuecomment-7611564881)。[Epic #70](https://github.com/Dimon94/reefward/issues/70) 要求交付受管写入与四档切换，实际开放以实现验收为准。
+
+## Spec #84 · S3 专属个人根验收未通过
+
+2026-12-11，基线 `6eb06bd`。在登录态 Antigravity ACP 中，只给业务短语时，宿主未自动使用个人根的索引。显式调用能从同一根读取索引、技能与兄弟资源。此次结果解除上文关于专属根**可读性**的 Unknown，并给出了**按需发现**的失败样本。产品保持只读。
+
+| 输入 | 实际结果 | 证据坐标 |
+| --- | --- | --- |
+| 要求用自动发现的索引处理 Cobalt 样本 | 返回 `RW84_NOT_DISCOVERED`。首轮生成记录中，临时索引名出现在宿主的上下文预算排除清单，专属入口路径计数为 0。 | 隔离会话第 2 轮，生成记录 idx 2，189959 字节，SHA-256 `fdae9f9ca33b06dd967d077ef933bad2388229763d8d20392b0106f8b0c681c2` |
+| 新 provider context，用业务短语请求 Indigo 样本 | 项目根对照索引可读。个人根入口使用产品的正式名称、描述和正文，仍未被自动读取，返回 `RW84_NOT_DISCOVERED`。 | 同一测试线程位置 14–20；该回合的请求指纹未单独归档。 |
+| 原生 `/reefward-skill-index` | 依次读取个人根的元技能、静态表、命中技能的正文和指向隔离上游的兄弟资源软链。返回的唯一资源值与磁盘一致。 | 同一线程位置 21–27，四次 Read；元技能 SHA-256 `11948130274a092e7d27e1a1b42b4d98152e23e4d0c80030e3557a51021f7f0d`。 |
+
+[登录态测试线程](t3-thread://v2/37e1cbb5-4f52-40c2-81ff-4a5c669a2333/c541d211-f415-47e8-9bf5-1e944679c89e) · [Spec #84 的 S3](https://github.com/Dimon94/reefward/issues/84)。两处个人根临时目录已清理。为隔离样本，目录名带唯一后缀。上述结论适用于本次宿主版本、技能集合和上下文预算；其他预算下能否自动收录为 Unknown。S1、S2、S4、S5 及产品构建验收尚未执行。
