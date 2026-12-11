@@ -150,6 +150,7 @@ private struct SkillIndexSheet: View {
     @State private var showsRequestImporter = false
     @State private var requestSelection: RequestSelection?
     @State private var isReadingRequest = false
+    @State private var requestObservation: AntigravityRequestObservation?
 
     var body: some View {
         VStack(alignment: .leading, spacing: DesignTokens.Space.section) {
@@ -179,13 +180,14 @@ private struct SkillIndexSheet: View {
         .task(id: requestSelection?.id) {
             guard let capture = requestSelection?.file else { return }
             isReadingRequest = true
-            model.clearAntigravityRequestObservation()
+            requestObservation = nil
             let scoped = capture.startAccessingSecurityScopedResource()
             defer { if scoped { capture.stopAccessingSecurityScopedResource() } }
-            await model.inspectAntigravityRequest(at: capture)
-            if !Task.isCancelled { isReadingRequest = false }
+            let observation = await model.inspectAntigravityRequest(at: capture)
+            guard !Task.isCancelled else { return }
+            requestObservation = observation
+            isReadingRequest = false
         }
-        .onDisappear { model.clearAntigravityRequestObservation() }
     }
 
     @ViewBuilder
@@ -241,7 +243,7 @@ private struct SkillIndexSheet: View {
     private var antigravityRequest: some View {
         VStack(alignment: .leading, spacing: DesignTokens.Space.row) {
             Text("宿主请求观测").font(DesignTokens.Fonts.heading)
-            if let observation = model.antigravityRequestObservation {
+            if let observation = requestObservation {
                 Text(observation.rulePresent ? "个人短规则已进入请求" : "个人短规则未进入请求")
                 switch observation.indexStatus {
                 case .included: Text("普通索引已进入技能段")
