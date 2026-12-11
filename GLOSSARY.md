@@ -5,11 +5,11 @@
 ## 已确认词汇
 
 **Reefward**
-: 面向 Codex、Claude Code 与 Pi 的本地 macOS Agent Skill 管理、安全同步与调用面调控应用。当前实现状态以 repo://docs/architecture/current-system-map.md 为准。
+: 面向 Codex、Claude Code、Antigravity 与 Pi 的本地 macOS Agent Skill 管理、安全同步与调用面调控应用。当前实现状态以 repo://docs/architecture/current-system-map.md 为准。
 
 **Agent Host**
-: 加载 Skill 的宿主环境。首批宿主为 Codex、Claude Code 与 Pi。
-_Avoid_: 把 `.agents`、`.claude`、`.codex` 或 `.pi` 目录本身当成 Agent。
+: 加载并运行 **Skill** 的宿主环境（即 **数据面**）。受支持宿主为 Codex、Claude Code、Antigravity（反重力）与 Pi。
+_Avoid_: 把 `.agents`、`.claude`、`.codex`、`.gemini/antigravity` 或 `.pi` 目录本身当成 Agent；Harness。
 
 **Skill**
 : Skill Source 内一个仓内路径下的 Skill 内容单元，由 Skill Identity 标识。它是列表的 canonical 条目，聚合自身全部 Skill Installation。在 Project Scan Root 中发现的 Skill 可以没有任何 Skill Installation（仅来源条目）。
@@ -136,6 +136,30 @@ _Avoid_: 把某一宿主的规则当作所有宿主的默认。
 
 **可见性主张（Visibility Claim）**
 : 用户对「Skill × Agent Host × 调用面档位」的主张。Agent Host 配置文件的事实优先：主张与事实分歧时呈现不覆盖，恢复只能由用户显式触发；失效语义复用失效映射（标注保留、不静默删除）。
+
+**控制面 / 数据面（Control Plane / Data Plane）**
+: 架构职责边界：Reefward 作为本地 **控制面** 持有 **Skill Source** 策略与 **可见性主张** 并编译投影产物；各 **Agent Host** 作为 **数据面** 只消费编译后的目录与索引，不反向充当策略真相。
+_Avoid_: 把宿主运行时进程或外部配置文件当作策略唯一真相。
+
+**受管投影（Managed Projection）**
+: 由 Reefward 按 **Skill Source** 与 **可见性主张** 确定性生成并声明所有权的宿主侧产物（含目录投影与生成的 **技能索引**），可随时重建且永不改写上游 **Skill Source**。
+_Avoid_: 直接编辑上游仓库内的 `SKILL.md`、把生成产物反向当成内容真相。
+
+**调和同步（Reconciliation）**
+: 比较期望状态（**Skill Source** + **可见性主张**）与各 **Agent Host** 磁盘实际状态，产出最小差异补丁并幂等收敛到期望态的过程；只操作 Reefward 声明所有权的 **受管投影**。
+_Avoid_: 清空整个宿主目录或非幂等盲目覆写。
+
+**双视图调用面（Split-Horizon Surface）**
+: 同一批 **Skill** 对不同调用方呈现两个隔离视图的不变量：Agent 自动发现视图仅包含允许 **隐式曝光** 的条目，仅人类调用的条目必须物理排除在 Agent 发现视图之外，同时人类视图在受支持 **Agent Host** 上保留全量原生 **显式调用**。
+_Avoid_: 仅靠 system prompt 软约束劝阻模型不使用某个 Skill。
+
+**渐进式披露（Progressive Disclosure）**
+: 分层按需加载 **Skill** 的信息组织方式：首轮仅常驻极短的 L1 路由摘要，任务命中后按需读取 L2 完整 `SKILL.md` 与 L3 附带脚本，控制上下文预算与缓存稳定性。
+_Avoid_: 启动时把全部 Skill 正文一次性注入系统提示词。
+
+**技能索引（Skill Index）**
+: Reefward 生成的只读元 Skill（或等价延迟发现入口），作为面向 Agent 的目录只注册允许自主发现的 **Skill**，供 Agent 按 **渐进式披露** 定位并读取目标 `SKILL.md`；绝不收录仅人类调用的条目。
+_Avoid_: 在索引中混入业务执行指令或暴露仅人类调用的 Skill。
 
 ## 品牌策略词汇
 
