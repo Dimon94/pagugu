@@ -1,13 +1,20 @@
 # ManagedProjection 模块合同（L2）
 
-- `ProjectionReconciling` 提供只读接管预览、确认接管和调和同步。生产入口由 `FileSystemProjectionReconciler` 实现。宿主写入范围由 HostProfile 决定，期望态来自 Registry。
-- 上游检出只读。调和只增删改本宿主的同身份受管投影和归属明确的静态索引。接管先完成投影，再移除预览中确认且仍指向同一上游的个人根软链接。
-- 按需搜索与仅手动同时生成 frontmatter 和逐技能 `agents/openai.yaml` 隔离标记。静态 `catalog.tsv` 只收录成功调和的按需搜索投影。索引元技能的名称和描述恒定。
-- 专属目标冲突或上游缺失时保留该目标并返回恢复指引。上游来源无法确认时保留投影和现有索引条目。文件字节、链接目标和目录成员一致时，重复调和零写入。
-- 约束见 repo://docs/adr/0012-unified-managed-projection-and-static-skill-index.md。验收入口见 repo://ReefwardTests/ManagedProjectionTests.swift。
+- `ProjectionReconciling` 提供只读接管预览、确认接管、调和同步和逐宿主索引诊断。生产入口由 `FileSystemProjectionReconciler` 实现。HostProfile 决定写入资格，调用方传入完整的接管期望态和逐宿主技能索引模式。
+- 上游检出只读。调和只增删改本宿主的同身份受管投影和归属明确的索引。接管先完成投影和索引，再移除预览中确认且仍指向同一上游的个人根软链接。
+- 按需搜索与仅手动同时生成 frontmatter 和逐技能 `agents/openai.yaml` 隔离标记。两种索引模式共用合格的按需搜索行。上游来源无法确认时，仅沿用仍有按需搜索主张且对应投影归属已核实的旧行。
+- 约束见 repo://docs/adr/0012-unified-managed-projection-and-static-skill-index.md。验收入口见 repo://ReefwardTests/SkillIndexProjectionTests.swift 与 repo://ReefwardTests/ManagedProjectionTests.swift。
 
-## `ManagedProjection.swift` 文件合同（L3）
+## 文件合同（L3）
 
-- `ProjectionReconciling` 接收已归因的 Skill、已确认的接管影响、Registry 期望态、实际 Git 来源键和 Home 路径。投影和索引调和要求实际上游来源键与接管身份一致。返回逐宿主冲突、索引条目数和实际写操作数。
-- 同路径接管先在目标根生成完整投影，复核旧链接目标后原子交换。共享根旧链接在本技能投影与索引成功调和后，按已确认的路径、原链接文件身份和实时上游目标复核并移除。
-- 受管标记保存宿主、产物类型和上游检出锚点。冲突时保留目标路径，恢复上游或移除冲突后可重跑调和。
+- `ManagedProjection.swift` 定义接管、调和和检查入口及冲突报告。调和、确认接管都接收 `[AgentHost: SkillIndexMode]`，缺省的宿主项使用 `.catalog`。诊断动作以 `limitingTo` 限定目标专属根，其余宿主和共享旧链接留给完整调和。
+- `ProjectionDisk.swift` 按目标标记和实际上游来源键裁决写入。同路径接管复核旧链接后原子交换。共享根只移除已确认且身份未变的旧链接。索引移除仅作用于当前宿主拥有的目录。相同文件字节、链接目标和目录成员对应零写入。
+- `SkillIndex.swift` 生成固定元技能名称与描述，按模式写出三列 `catalog.tsv` 或 `index.json`，原样写入合格的技能路径。诊断返回所选模式与磁盘实际模式、状态、CLI 健康、条数及分层估算。
+- `SkillIndexRow.swift` 定义 App 与内置查询工具共用的索引行。CLI 进程合同见 repo://Reefward/CLI/AGENTS.md。
+
+## 索引合同（L4–L6）
+
+- 不能原样写入两种格式的技能路径只触发该技能的冲突。其余合格行照常生成。
+- `inspectIndex(for:requested:expectsIndex:homeDirectory:)` 只检查 Home 内本宿主的索引、入口与当前 App 的 helper。缺失索引目录且仍有已接管的按需主张时，返回不可用及修复说明，条数和预算为未知。缺失目录且无此类主张时，返回未生成和零。文件系统阻止归属检查时抛出错误。
+- 预算采用字符数除以 4 后向上取整。L1 计固定名称、一个换行和描述。L2 计入口正文与静态表，或 CLI 最长的五条路径及行末换行。命中技能正文另计。
+- CLI 的 `search` 链接由索引调和写入。链接缺失时，诊断保留可读的条数和 L1，L2 为未知。helper 缺失或不可执行时，调和报告 `.indexUnavailable`，诊断保留可读的数据事实。恢复 App 后用原模式调和即可修复。明确选择 `.catalog` 后通过同一入口生成静态表。

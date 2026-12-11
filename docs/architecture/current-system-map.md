@@ -1,6 +1,6 @@
 # Current System Map
 
-Status: 四宿主发现、同名诊断、安全更新与来源映射可运行。主窗口支持分组接管、逐宿主调控与只读文件阅读。
+Status: 四宿主发现、同名诊断、安全更新与来源映射可运行。主窗口支持分组接管、逐宿主调控、技能索引诊断与只读文件阅读。
 
 本文件描述当前可验证的系统边界。产品动机、目标用户与目标体验见 repo://docs/product/vision.md。规划中的 Skill 扫描和更新能力不冒充现状。
 
@@ -11,7 +11,7 @@ Status: 四宿主发现、同名诊断、安全更新与来源映射可运行。
 - 技术栈：原生 Xcode macOS App、SwiftUI、Swift 6、macOS 14+。
 - 运行入口：`Reefward/App/ReefwardApp.swift`；稳定本地入口为 `script/build_and_run.sh`。
 - 分发：本地构建；App Sandbox 关闭。签名、公证和 GitHub Releases 尚未实现。
-- 持久状态：Persistence actor 读写 `~/Library/Application Support/com.dimon.reefward/registry.json` 与独立的 `audit-history.json`。Registry v3 持有扫描根、来源映射、逐检出观察、接管记录与四档主张。v1/v2 校验后保留一次迁移前原字节并原子写入 v3，迁移时接管记录为空。运行、确认计划和当次检出选择为瞬态。
+- 持久状态：Persistence actor 读写 `~/Library/Application Support/com.dimon.reefward/registry.json` 与独立的 `audit-history.json`。Registry v3 持有扫描根、来源映射、逐检出观察、接管记录、四档主张与逐宿主索引偏好。v1/v2 校验后保留一次迁移前原字节并原子写入 v3，迁移时接管记录为空。运行、确认计划和当次检出选择为瞬态。
 - 外部系统：通过唯一 Git seam 调用本机 `git`，全部命令非交互、屏蔽仓库 hooks，且带单调时钟秒级 timeout；Check Run 只顺序 fetch，Update Run 只 fetch 单 upstream 并对被选工作树执行 `merge --ff-only <精确 SHA>`。App 退出时通过同一 seam 尽力终止在途 Git 子进程；重启不恢复 run。公开 GitHub 仓库只用于 Issues；本地代码尚未推送。
 
 ## 当前链路
@@ -44,6 +44,7 @@ Status: 四宿主发现、同名诊断、安全更新与来源映射可运行。
       -> 一次性事实不写 Observation、不跨刷新保留；刷新失败独立呈现且不回滚
       -> WindowGroup + MenuBarExtra
       -> ContentView 按来源聚合已接管技能，独立列出未接管技能
+      -> 技能索引 → 读取各宿主磁盘状态和已接管的按需主张 → 显式选择先保存，修复沿用偏好 → 调和目标专属根并读回
       -> 行内接管预览 → 取消清空预览 / 确认后保存接管记录与共享旧链授权并调和 → 刷新可见状态
       -> 技能名称 → 居中只读文件阅读器；MenuBarView 打开主窗口
 
@@ -57,17 +58,18 @@ Status: 四宿主发现、同名诊断、安全更新与来源映射可运行。
 | DesignTokens | app-owned 界面视觉令牌（品牌与系统明暗画布、间距、圆角、尺寸、字号、语义状态色、表面材质、按压反馈） | 业务状态裁决、ChunUI、IA 语义 | `DesignTokens` enum、`PressFeedbackButtonStyle` | SwiftUI | `ReefwardTests` 令牌不变量 |
 | AppIdentity | 产品展示名、Bundle ID、主窗口 ID | 用户配置 | 静态常量 | Swift 标准库 | `ReefwardTests.testProductIdentity` |
 | HostProfile | 四宿主标识、发现根、同名诊断、四档与受管写入资格 | 扫描、身份和 UI | `HostProfiles.personalSkillRoots()`、`hosts(for:scope:)`、`HostVerificationStatus`、`NameCollisionEngine.groups(from:)` | Foundation | `DiscoveryPiRootsTests.swift`、`NameCollisionTests.swift` |
-| ManagedProjection | 接管预览、受管投影与静态索引调和、逐宿主冲突报告 | 上游写入、接管主张持久化 | `ProjectionReconciling`、`FileSystemProjectionReconciler` | HostProfile、Identity、Persistence 值类型 | `ManagedProjectionTests.swift`、`ControlPlaneE2ETests.swift` |
+| ManagedProjection | 接管预览、受管投影与两种索引调和、磁盘健康检查及逐宿主冲突报告 | 上游写入、接管主张持久化 | `ProjectionReconciling`、`FileSystemProjectionReconciler` | HostProfile、Identity、Persistence 值类型 | `ManagedProjectionTests.swift`、`ControlPlaneE2ETests.swift` |
+| 技能索引 CLI | App 内置工具，只读打开当前目录内的常规文件 `index.json`，按关键词返回最多五条技能路径 | 宿主筛选、索引调和 | `Contents/MacOS/reefward-skill-search` | Darwin、Foundation、ManagedProjection 的 `SkillIndexRow` | `SkillSearchE2ETests.swift` |
 | LegacyResidue | 旧残留报告、只读检查与 Pi 独占文件卸载 | 共享配置写入 | `LegacyResidueHandling`、`FileSystemLegacyResidueHandler` | HostProfile 值类型、Foundation | `LegacyResidueTests.swift` |
 | Discovery | Discovery Scan：遍历全部 Scan Root、发现入口标注；Project Scan Root 集中排除 `.git`、依赖与构建产物目录并设 10 层深度保险，denylist 命中记 Scan Issue 但仍为 complete，第 11 层截断记 Issue/partial；软链接解析、Canonical Path 去重防环、SKILL.md 解析校验（name 缺失/空白时回退安装目录名）与原文读取、Git 工作树根检测（`.git` 存在性）、复制投影内容指纹（SHA-256，fail closed）、受管标记与描述值类型 | 宿主规则与冲突诊断（归 HostProfile）、身份归因与指纹聚合（归 Identity）、Git 子进程 | `Discovery.personalSkillRoots`、`scanAll(personalRoots:projectRoots:)`、`scanPersonalRoots(_:)`、`scanProjectRoot(_:)`、`skillMarkdown(atCanonicalPath:)`、`contentFingerprint(ofSkillAtCanonicalPath:)` | Foundation、CryptoKit、HostProfile | `ReefwardTests/DiscoveryTests.swift`、`DiscoveryPiRootsTests.swift` |
 | Identity | Skill Source Key 规范化、人工映射重验证、消费 HostProfile 归因并保留逐 Installation scope、按身份聚合、Skill Source Checkout、同一 remote 多检出及逐检出 Skill 成员清单（全部纯函数） | 宿主规则与冲突诊断、文件系统遍历、Git 调用、状态裁决与主张写入 | `SkillSourceKey.normalize(remoteURL:)`、`SkillDirectory.contents(from:gitFactsByCheckoutPath:mappings:managedRecords:)` | Foundation、HostProfile/Discovery/Git/Persistence 值类型 | `ReefwardTests/IdentityTests.swift`、`AppModelTests.swift` |
 | Git | 唯一 Git 子进程 seam；非交互环境、timeout、exit/stderr 与锁冲突原语归一化；实时正交 Checkout Git Fact、单 upstream fetch、精确 SHA ff-only、在途进程尽力终止 | Checkout Git State、失败九类与 Eligible Update 裁决、检查/更新编排 | `GitInspecting.inspectCheckout(at:scope:)`、`GitExecuting.fetch(remote:upstreamRef:at:)`、`fastForward(to:at:)`、`terminateInFlight()` | Foundation、OS、本机 git | `ReefwardTests/GitEligibilityTests.swift` |
 | Eligibility | 12 态固定 precedence、观察身份摘要匹配与 freshness 裁决（纯函数） | Git 调用、持久化、UI | `evaluate(facts:sourceKey:)`、`identityDigest(facts:sourceKey:)`、`observationMatchesIdentity`、`observationIsFresh` | Git/Identity/Persistence 值类型 | `ReefwardTests/GitEligibilityTests.swift`、`CheckRunTests.swift` |
-| Registry | 扫描根、来源映射、逐检出观察的串行变更和接管记录、可见性主张的持久化 | 物理 IO、宿主文件写入 | 扫描根和映射 CRUD、`recordCheckoutObservation(_:)`、`managedSkills()`、`visibilityClaims()`、`upsertManagedSkill` 与 `setVisibilityClaims` | Persistence、Audit、Foundation | `RegistryTests.swift` |
+| Registry | 扫描根、来源映射、逐检出观察的串行变更和接管记录、可见性主张及宿主索引偏好的持久化 | 物理 IO、宿主文件写入 | 扫描根和映射 CRUD、`recordCheckoutObservation(_:)`、`managedSkills()`、`visibilityClaims()`、`upsertManagedSkill`、`setVisibilityClaims` 与 `setIndexMode` | Persistence、Audit、Foundation | `RegistryTests.swift` |
 | Persistence | Registry v3 与 Audit v1 物理 IO、主张校验、v1/v2 迁移与受限恢复、双 fsync 原子写、quarantine、外部修改检测 | 主张语义、宿主投影、Git 和扫描 | Registry load/save/reset、Audit load/append/clear | Foundation、Darwin、HostProfile | `PersistenceTests.swift` |
 | Audit | 来源映射、Check Run terminal 与 Update Run started/success/cancelled/failed terminal 的窄 append 语义入口；写入/读取失败 fail-open；呈现投影派生（两段折叠、孤儿 interrupted-unknown、「历史不可用」） | 文件 IO、当前主张、恢复、执行许可 | `recordSourceMapping(...)`、`recordCheckRun(...)`、`recordUpdateStarted(...)`、`recordUpdateSucceeded(...)`、`recordUpdateCancelled(...)`、`recordUpdateFailed(...)`、`history()`、`clearHistory()`、`AuditPresentation.project(_:)` | Persistence、Foundation | `ReefwardTests/RegistryTests.swift`、`CheckRunTests.swift`、`AppModelTests.swift` |
 | Runs | Check Run 编排；Update Run fetch 重查、精确计划、确认取消、漂移比对、ff-only、post-verify、九类失败归一化与 terminal 审计；run 瞬态 | Git/观察物理 IO、UI 投影、第二把互斥锁 | `CheckRunner.startCheck(scope:)`、`UpdateRunner.prepareUpdate(request:)`、`cancelPrepared(_:)`、`executeConfirmed(_:)` | Git、Eligibility、Registry、Audit | `ReefwardTests/CheckRunTests.swift` |
-| AppModel | @MainActor composition root，发布发现、接管预览、宿主档位、投影冲突、旧残留和运行结果，编排互斥检查、更新与调和 | 业务裁决与物理 IO | 启动/重扫、接管、切档、卸载、文件阅读、检查/更新、映射、扫描根和审计 intent | Discovery、Identity、HostProfile、ManagedProjection、LegacyResidue、Registry、Git、Eligibility、Runs、Audit | `AppModelTests.swift`、`AppModelCollisionTests.swift` |
+| AppModel | @MainActor composition root，发布发现、接管预览、宿主档位、索引选择与实际健康度、投影冲突、旧残留和运行结果，编排互斥检查、更新与调和 | 业务裁决与物理 IO | 启动/重扫、接管、切档、卸载、文件阅读、检查/更新、映射、扫描根和审计 intent | Discovery、Identity、HostProfile、ManagedProjection、LegacyResidue、Registry、Git、Eligibility、Runs、Audit | `AppModelTests.swift`、`AppModelCollisionTests.swift` |
 | build_and_run.sh | kill、build、launch、进程验证 | 签名、公证、发布 | `run|--debug|--logs|--telemetry|--verify` | `xcodebuild`、macOS CLI | `--verify` |
 
 ## 产品不变量
@@ -79,7 +81,7 @@ Status: 四宿主发现、同名诊断、安全更新与来源映射可运行。
 - Reefward 不直接覆盖未知所有权的安装目录。
 - UI、缓存、日志和 App Registry 均不能成为 Skill 内容或 Git 状态的第二真相；Checkout Git State 由实时 Git Fact 确定性派生，上次观察结果不充当当前 Git 事实。
 - 审计证据（Audit Evidence）是 append-only 历史证据集合，只记录用户发起的 Update Run、Check Run 与来源映射维护动作及其终态结果；它永不充当当前 Git 状态、Eligible Update、Checkout Observation freshness、执行许可、自动恢复、自动重试或回滚依据（repo://docs/adr/0007-audit-evidence-and-recovery-presentation.md）。
-- App Registry v3 持有扫描范围、来源映射、观察槽、接管记录与可见性主张。可见性主张接受 Claude Code、Codex 与 Pi，Antigravity 锁定只读。迁移、所有权和旧残留退出以 repo://docs/adr/0012-unified-managed-projection-and-static-skill-index.md 为准。
+- App Registry v3 持有扫描范围、来源映射、观察槽、接管记录、可见性主张和逐宿主索引模式。可见性主张接受 Claude Code、Codex 与 Pi，Antigravity 锁定只读。迁移、所有权和旧残留退出以 repo://docs/adr/0012-unified-managed-projection-and-static-skill-index.md 为准。
 - 人工来源映射是对文件系统与 Git 事实的主张：每次完整 Discovery Scan 重验证，事实优先；失效不静默删除，只能由用户显式删除。
 - Update Run 瞬态不持久：执行前必须 fetch 并重查目标检出，确认绑定重查快照的精确 target SHA；副作用只允许 fetch 与被选检出内 `merge --ff-only <精确SHA>`；post-verify 六项（exit 0、HEAD == target、严格干净、branch/upstream 不变、身份不变、无进行中 Git 操作）全部成立，且最终实时裁决为 up-to-date，才发布成功。失败九类各配人工恢复方向，零自动重试、零自动回滚，永不 reset/force/stash/checkout 覆盖（repo://docs/adr/0006-update-run-execution-and-recovery.md）。
 - 更新成功后重读 Git Fact 并触发完整 Discovery Scan 刷新 Skill Read Model；刷新失败独立于更新结果呈现，绝不回滚；复制投影不被更新写入、不传播。

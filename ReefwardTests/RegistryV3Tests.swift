@@ -151,6 +151,22 @@ final class RegistryV3Tests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: registryURL), before)
     }
 
+    func testInvalidIndexPreferencesRequireRecovery() async throws {
+        for invalid in [#"{"antigravity":"cliTop5"}"#, #"{"unknown":"catalog"}"#, #"{"pi":"bad"}"#, "null"] {
+            let directory = try temporaryDirectory()
+            let bytes = Data("""
+            {"schemaVersion":3,"projectScanRoots":[],"sourceMappings":{},"checkoutObservations":{},
+             "managedSkills":[],"visibilityClaims":[],"indexModes":\(invalid)}
+            """.utf8)
+            try bytes.write(to: directory.appendingPathComponent("registry.json"))
+            guard case .restricted(let recovery) = await Persistence(directoryURL: directory).loadRegistry() else {
+                XCTFail("非法偏好应进入受限恢复：\(invalid)")
+                continue
+            }
+            XCTAssertEqual(recovery.kind, .corrupt)
+        }
+    }
+
     private func temporaryDirectory() throws -> URL {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

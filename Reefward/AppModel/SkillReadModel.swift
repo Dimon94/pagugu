@@ -19,6 +19,7 @@ struct SkillReadModel: Sendable {
     let scanOutcome: ScanOutcome
     /// Project Scan Root 主张的按序实时投影。
     let projectScanRoots: [ProjectScanRoot]
+    var indexHealthByHost: [AgentHost: SkillIndexHealth]
     let managedSkills: [ManagedSkillReadModel]
     private let visibilityClaims: [VisibilityClaim]
     private let descriptionsByPath: [String: String]
@@ -53,8 +54,10 @@ struct SkillReadModel: Sendable {
         checkoutCardsBySource: [SkillSourceKey: [CheckoutCardReadModel]] = [:],
         managedSkills: [ManagedSkillReadModel] = [],
         visibilityClaims: [VisibilityClaim] = [],
+        indexHealthByHost: [AgentHost: SkillIndexHealth] = [:],
         descriptionsByPath: [String: String] = [:]
     ) {
+        self.indexHealthByHost = indexHealthByHost
         self.sources = sources
         self.unattributedInstallations = unattributedInstallations
         self.mappingTargets = mappingTargets

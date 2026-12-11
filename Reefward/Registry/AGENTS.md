@@ -1,7 +1,7 @@
 <module>
-模块职责：Registry 串行变更 Project Scan Root、来源映射、逐检出观察单槽、显式接管记录和可见性主张，并提供当前状态投影。
+模块职责：Registry 串行变更 Project Scan Root、来源映射、逐检出观察单槽、显式接管记录、可见性主张和逐宿主索引偏好，并提供当前状态投影。
 不拥有：registry.json 物理 IO、宿主文件写入、Discovery Scan、Skill Read Model、Check Run 编排或来源映射有效性裁决。
-公开入口：`AppRegistry.load()`、Project Scan Root CRUD、`sourceMappings()`、来源映射 CRUD、`checkoutObservations()`、`recordCheckoutObservation(_:)`、`managedSkills()`、`visibilityClaims()`、`upsertManagedSkill(_:initialClaims:)`、`setVisibilityClaims(_:)`、`reset(confirmed:)`。
+公开入口：`AppRegistry.load()`、Project Scan Root CRUD、`sourceMappings()`、来源映射 CRUD、`checkoutObservations()`、`recordCheckoutObservation(_:)`、`managedSkills()`、`visibilityClaims()`、`upsertManagedSkill(_:initialClaims:)`、`setVisibilityClaims(_:)`、`indexModes()`、`indexMode(for:)`、`setIndexMode(_:for:)`、`reset(confirmed:)`。
 依赖：Foundation、Persistence、Audit 与 HostProfile canonical 值类型。不得直接写文件，不得删除用户目录、Skill Source 或 Git 工作树。
 成员：`Registry.swift` 保存主张语义、Project Scan Root 护栏、稳定错误与只读投影。
 反模式：禁止持久化可用性或分歧状态、自动删除不可用记录、让 Registry Claim 覆写实时宿主文件、把写失败降级为内存态、重复实现 Persistence 写路径。

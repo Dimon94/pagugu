@@ -100,11 +100,13 @@ struct RegistryDocument: Codable, Equatable, Sendable {
     )
 
     let schemaVersion: Int
-    let projectScanRoots: [ProjectScanRootRecord]
-    let sourceMappings: [String: SourceMappingRecord]
-    let checkoutObservations: [String: CheckoutObservation]
-    let managedSkills: [ManagedSkillRecord]
-    let visibilityClaims: [VisibilityClaim]
+    var projectScanRoots: [ProjectScanRootRecord]
+    var sourceMappings: [String: SourceMappingRecord]
+    var checkoutObservations: [String: CheckoutObservation]
+    var managedSkills: [ManagedSkillRecord]
+    var visibilityClaims: [VisibilityClaim]
+
+    var indexModes: [AgentHost: SkillIndexMode] = [:]
 
     init(
         schemaVersion: Int,
@@ -120,6 +122,19 @@ struct RegistryDocument: Codable, Equatable, Sendable {
         self.checkoutObservations = checkoutObservations
         self.managedSkills = managedSkills
         self.visibilityClaims = visibilityClaims
+    }
+
+    init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        schemaVersion = try fields.decode(Int.self, forKey: .schemaVersion)
+        projectScanRoots = try fields.decode([ProjectScanRootRecord].self, forKey: .projectScanRoots)
+        sourceMappings = try fields.decode([String: SourceMappingRecord].self, forKey: .sourceMappings)
+        checkoutObservations = try fields.decode([String: CheckoutObservation].self, forKey: .checkoutObservations)
+        managedSkills = try fields.decode([ManagedSkillRecord].self, forKey: .managedSkills)
+        visibilityClaims = try fields.decode([VisibilityClaim].self, forKey: .visibilityClaims)
+        if fields.contains(.indexModes) {
+            indexModes = try fields.decode([AgentHost: SkillIndexMode].self, forKey: .indexModes)
+        }
     }
 
     fileprivate func validate() throws {
@@ -139,6 +154,10 @@ struct RegistryDocument: Codable, Equatable, Sendable {
               }) else {
             throw RegistryValidationError.invalidManagedSkill
         }
+
+        guard indexModes.keys.allSatisfy({ host in
+            HostProfiles.all.contains { $0.host == host && $0.verificationStatus.isWritable }
+        }) else { throw RegistryValidationError.invalidIndexMode }
 
         let claimKeys = visibilityClaims.map(VisibilityClaimKey.init)
         guard Set(claimKeys).count == claimKeys.count,
@@ -576,6 +595,7 @@ private enum RegistryValidationError: Error {
     case invalidSourceMapping
     case invalidCheckoutObservation
     case invalidManagedSkill
+    case invalidIndexMode
     case invalidVisibilityClaim
 }
 

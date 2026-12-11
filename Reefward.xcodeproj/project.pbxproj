@@ -42,12 +42,20 @@
 		9B97CCAACAD38E990F2D1F9B /* MenuBarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 43D0B6AA900E68DA4F58B8C3 /* MenuBarView.swift */; };
 		CDE08E3A518542BEA51C0A66 /* DesignTokens.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0EE47A618DB4F209DF3EA72 /* DesignTokens.swift */; };
 		BC4D31A5D738A9E6AAAB55E0 /* AppIdentity.swift in Sources */ = {isa = PBXBuildFile; fileRef = ADA80321424BDF5F1BDE07CA /* AppIdentity.swift */; };
+		D81000000000000000000001 /* ProjectionDisk.swift in Sources */ = {isa = PBXBuildFile; fileRef = D81000000000000000000002 /* ProjectionDisk.swift */; };
+		D81000000000000000000003 /* SkillIndex.swift in Sources */ = {isa = PBXBuildFile; fileRef = D81000000000000000000004 /* SkillIndex.swift */; };
 		D57000000000000000000001 /* ManagedProjection.swift in Sources */ = {isa = PBXBuildFile; fileRef = D57000000000000000000002 /* ManagedProjection.swift */; };
 		D57000000000000000000003 /* LegacyResidue.swift in Sources */ = {isa = PBXBuildFile; fileRef = D57000000000000000000004 /* LegacyResidue.swift */; };
+		D81000000000000000000005 /* SkillIndexProjectionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D81000000000000000000006 /* SkillIndexProjectionTests.swift */; };
 		D57000000000000000000005 /* ManagedProjectionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D57000000000000000000006 /* ManagedProjectionTests.swift */; };
 		D57000000000000000000007 /* LegacyResidueTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D57000000000000000000008 /* LegacyResidueTests.swift */; };
 		D57000000000000000000009 /* RegistryV3Tests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5700000000000000000000A /* RegistryV3Tests.swift */; };
 		D5700000000000000000000B /* ControlPlaneE2ETests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5700000000000000000000C /* ControlPlaneE2ETests.swift */; };
+		D80000000000000000000001 /* SkillSearch.swift in Sources */ = {isa = PBXBuildFile; fileRef = D80000000000000000000002 /* SkillSearch.swift */; };
+		D80000000000000000000003 /* SkillIndexRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = D80000000000000000000004 /* SkillIndexRow.swift */; };
+		D80000000000000000000005 /* SkillIndexRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = D80000000000000000000004 /* SkillIndexRow.swift */; };
+		D80000000000000000000006 /* reefward-skill-search in Embed Skill Search */ = {isa = PBXBuildFile; fileRef = D80000000000000000000007 /* reefward-skill-search */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
+		D80000000000000000000010 /* SkillSearchE2ETests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D80000000000000000000011 /* SkillSearchE2ETests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -58,7 +66,28 @@
 			remoteGlobalIDString = DE926AC2BB3036DB83CF54D1;
 			remoteInfo = Reefward;
 		};
+		D80000000000000000000008 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 2AA48C6564E509E8913B13AE /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = D80000000000000000000009;
+			remoteInfo = ReefwardSkillSearch;
+		};
 /* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		D8000000000000000000000A /* Embed Skill Search */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 6;
+			files = (
+				D80000000000000000000006 /* reefward-skill-search in Embed Skill Search */,
+			);
+			name = "Embed Skill Search";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		B10000000000000000000001 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
@@ -106,12 +135,19 @@
 		C4E55B78FCEBA348B72F43A4 /* ReefwardTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ReefwardTests.swift; sourceTree = "<group>"; };
 		EB276212EDA4A0A7BA4C448F /* Reefward.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Reefward.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		EE34382C914BCF5B40B37632 /* Cocoa.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Cocoa.framework; path = Platforms/MacOSX.platform/Developer/SDKs/MacOSX10.15.sdk/System/Library/Frameworks/Cocoa.framework; sourceTree = DEVELOPER_DIR; };
+		D81000000000000000000002 /* ProjectionDisk.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ProjectionDisk.swift; path = ManagedProjection/ProjectionDisk.swift; sourceTree = "<group>"; };
+		D81000000000000000000004 /* SkillIndex.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SkillIndex.swift; path = ManagedProjection/SkillIndex.swift; sourceTree = "<group>"; };
 		D57000000000000000000002 /* ManagedProjection.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ManagedProjection.swift; path = ManagedProjection/ManagedProjection.swift; sourceTree = "<group>"; };
 		D57000000000000000000004 /* LegacyResidue.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = LegacyResidue.swift; path = LegacyResidue/LegacyResidue.swift; sourceTree = "<group>"; };
+		D81000000000000000000006 /* SkillIndexProjectionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SkillIndexProjectionTests.swift; sourceTree = "<group>"; };
 		D57000000000000000000006 /* ManagedProjectionTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ManagedProjectionTests.swift; sourceTree = "<group>"; };
 		D57000000000000000000008 /* LegacyResidueTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LegacyResidueTests.swift; sourceTree = "<group>"; };
 		D5700000000000000000000A /* RegistryV3Tests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = RegistryV3Tests.swift; sourceTree = "<group>"; };
 		D5700000000000000000000C /* ControlPlaneE2ETests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ControlPlaneE2ETests.swift; sourceTree = "<group>"; };
+		D80000000000000000000002 /* SkillSearch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SkillSearch.swift; path = CLI/SkillSearch.swift; sourceTree = "<group>"; };
+		D80000000000000000000004 /* SkillIndexRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SkillIndexRow.swift; path = ManagedProjection/SkillIndexRow.swift; sourceTree = "<group>"; };
+		D80000000000000000000007 /* reefward-skill-search */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = "reefward-skill-search"; sourceTree = BUILT_PRODUCTS_DIR; };
+		D80000000000000000000011 /* SkillSearchE2ETests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SkillSearchE2ETests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -165,6 +201,7 @@
 			children = (
 				EB276212EDA4A0A7BA4C448F /* Reefward.app */,
 				6BC3BD4964472405F922F8D1 /* ReefwardTests.xctest */,
+				D80000000000000000000007 /* reefward-skill-search */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -187,6 +224,10 @@
 				D15A00000000000000000022 /* SkillDiscovery.swift */,
 				D15A00000000000000000032 /* HostProfile.swift */,
 				D57000000000000000000002 /* ManagedProjection.swift */,
+				D81000000000000000000004 /* SkillIndex.swift */,
+				D81000000000000000000002 /* ProjectionDisk.swift */,
+				D80000000000000000000004 /* SkillIndexRow.swift */,
+				D80000000000000000000002 /* SkillSearch.swift */,
 				D57000000000000000000004 /* LegacyResidue.swift */,
 				D51000000000000000000006 /* NameCollision.swift */,
 				D15A00000000000000000034 /* SkillDirectoryEntry.swift */,
@@ -216,9 +257,11 @@
 				C4E55B78FCEBA348B72F43A4 /* ReefwardTests.swift */,
 				D17000000000000000000002 /* PersistenceTests.swift */,
 				D57000000000000000000006 /* ManagedProjectionTests.swift */,
+				D81000000000000000000006 /* SkillIndexProjectionTests.swift */,
 				D57000000000000000000008 /* LegacyResidueTests.swift */,
 				D5700000000000000000000A /* RegistryV3Tests.swift */,
 				D5700000000000000000000C /* ControlPlaneE2ETests.swift */,
+				D80000000000000000000011 /* SkillSearchE2ETests.swift */,
 				D18000000000000000000002 /* RegistryTests.swift */,
 				D15A00000000000000000001 /* IdentityTests.swift */,
 				D15A00000000000000000024 /* DiscoveryTests.swift */,
@@ -243,10 +286,12 @@
 				8CCEF4E63BAF3801F6BEA942 /* Sources */,
 				05C5CCBE8A432205204C530E /* Frameworks */,
 				49079A3786609F3D538E96D7 /* Resources */,
+				D8000000000000000000000A /* Embed Skill Search */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				D8000000000000000000000B /* PBXTargetDependency */,
 			);
 			name = Reefward;
 			productName = Reefward;
@@ -270,6 +315,21 @@
 			productName = ReefwardTests;
 			productReference = 6BC3BD4964472405F922F8D1 /* ReefwardTests.xctest */;
 			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		D80000000000000000000009 /* ReefwardSkillSearch */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = D8000000000000000000000C /* Build configuration list for PBXNativeTarget "ReefwardSkillSearch" */;
+			buildPhases = (
+				D8000000000000000000000D /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = ReefwardSkillSearch;
+			productName = "reefward-skill-search";
+			productReference = D80000000000000000000007 /* reefward-skill-search */;
+			productType = "com.apple.product-type.tool";
 		};
 /* End PBXNativeTarget section */
 
@@ -295,6 +355,7 @@
 			targets = (
 				DE926AC2BB3036DB83CF54D1 /* Reefward */,
 				E00AF1C3E4CCFFBC5DE15404 /* ReefwardTests */,
+				D80000000000000000000009 /* ReefwardSkillSearch */,
 			);
 		};
 /* End PBXProject section */
@@ -336,6 +397,9 @@
 				D15A00000000000000000021 /* SkillDiscovery.swift in Sources */,
 				D15A00000000000000000031 /* HostProfile.swift in Sources */,
 				D57000000000000000000001 /* ManagedProjection.swift in Sources */,
+				D81000000000000000000003 /* SkillIndex.swift in Sources */,
+				D81000000000000000000001 /* ProjectionDisk.swift in Sources */,
+				D80000000000000000000003 /* SkillIndexRow.swift in Sources */,
 				D57000000000000000000003 /* LegacyResidue.swift in Sources */,
 				D51000000000000000000005 /* NameCollision.swift in Sources */,
 				D15A00000000000000000033 /* SkillDirectoryEntry.swift in Sources */,
@@ -355,9 +419,11 @@
 				2F2190FFC541C404FC060850 /* ReefwardTests.swift in Sources */,
 				D17000000000000000000001 /* PersistenceTests.swift in Sources */,
 				D57000000000000000000005 /* ManagedProjectionTests.swift in Sources */,
+				D81000000000000000000005 /* SkillIndexProjectionTests.swift in Sources */,
 				D57000000000000000000007 /* LegacyResidueTests.swift in Sources */,
 				D57000000000000000000009 /* RegistryV3Tests.swift in Sources */,
 				D5700000000000000000000B /* ControlPlaneE2ETests.swift in Sources */,
+				D80000000000000000000010 /* SkillSearchE2ETests.swift in Sources */,
 				D18000000000000000000001 /* RegistryTests.swift in Sources */,
 				D15A00000000000000000002 /* IdentityTests.swift in Sources */,
 				D15A00000000000000000023 /* DiscoveryTests.swift in Sources */,
@@ -370,6 +436,15 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		D8000000000000000000000D /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				D80000000000000000000001 /* SkillSearch.swift in Sources */,
+				D80000000000000000000005 /* SkillIndexRow.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -378,6 +453,11 @@
 			name = Reefward;
 			target = DE926AC2BB3036DB83CF54D1 /* Reefward */;
 			targetProxy = 4FE74FDE41F958185B56C022 /* PBXContainerItemProxy */;
+		};
+		D8000000000000000000000B /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = D80000000000000000000009 /* ReefwardSkillSearch */;
+			targetProxy = D80000000000000000000008 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -565,6 +645,26 @@
 			};
 			name = Release;
 		};
+		D8000000000000000000000E /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				PRODUCT_NAME = "reefward-skill-search";
+				SDKROOT = macosx;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		D8000000000000000000000F /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				PRODUCT_NAME = "reefward-skill-search";
+				SDKROOT = macosx;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -591,6 +691,15 @@
 			buildConfigurations = (
 				8248E38736CEA72FA154263E /* Release */,
 				BD2EF98D5FED85C1057D0B03 /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		D8000000000000000000000C /* Build configuration list for PBXNativeTarget "ReefwardSkillSearch" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				D8000000000000000000000E /* Debug */,
+				D8000000000000000000000F /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

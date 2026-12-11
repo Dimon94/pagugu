@@ -80,6 +80,7 @@ final class AppModel: ObservableObject {
         unrecognizedPiExtensionPath: nil, sharedConfigHints: []
     )
     @Published private(set) var legacyResidueError: String?
+    @Published private(set) var indexActionErrors: [AgentHost: String] = [:]
     private(set) var reconciliationWriteOperationsCount: Int?
     /// 审计历史投影。只服务「最近活动」呈现；永不参与裁决、freshness 或执行许可。
     @Published private(set) var auditHistory = AuditHistoryProjection(isUnavailable: false, items: [])
@@ -158,6 +159,7 @@ final class AppModel: ObservableObject {
 
     private enum ProjectionRefresh {
         case reconcile
+        case index(AgentHost)
         case takeover(TakeoverPreview)
     }
 
@@ -174,8 +176,9 @@ final class AppModel: ObservableObject {
         let desired = DesiredManagedSkill.fromRegistry(
             records: managedRecords, claims: claims, gitFactsByCheckoutPath: factsByCheckoutPath
         )
+        let modes = await registry.indexModes()
         if let projectionRefresh {
-            synchronizeProjections(desired, refresh: projectionRefresh)
+            synchronizeProjections(desired, indexModes: modes, refresh: projectionRefresh)
         }
         let projectScanRoots = await registry.projectScanRoots()
         let scanResult = Discovery.scanAll(
@@ -296,6 +299,7 @@ final class AppModel: ObservableObject {
                 )
             },
             visibilityClaims: claims,
+            indexHealthByHost: inspectIndexes(modes, desired: desired),
             descriptionsByPath: Dictionary(
                 scanResult.skills.map { ($0.canonicalPath, $0.description) },
                 uniquingKeysWith: { first, _ in first }
@@ -319,6 +323,67 @@ final class AppModel: ObservableObject {
         defer { activeRun = nil }
         legacyResidueReport = legacyResidue.inspect(homeDirectory: homeDirectory)
         await publishDiscovery(projectionRefresh: .reconcile)
+    }
+
+    func refreshIndexHealth() async {
+        let modes = await registry.indexModes()
+        let desired = await DesiredManagedSkill.fromRegistry(
+            records: registry.managedSkills(), claims: registry.visibilityClaims(), gitFactsByCheckoutPath: [:]
+        )
+        readModel.indexHealthByHost = inspectIndexes(modes, desired: desired)
+    }
+
+    private func inspectIndexes(
+        _ modes: [AgentHost: SkillIndexMode], desired: [DesiredManagedSkill]
+    ) -> [AgentHost: SkillIndexHealth] {
+        var health: [AgentHost: SkillIndexHealth] = [:]
+        for host in AgentHost.allCases {
+            let mode = modes[host, default: .catalog]
+            do {
+                health[host] = try projectionReconciler.inspectIndex(
+                    for: host, requested: mode, expectsIndex: desired.contains { $0.levelsByHost[host] == .indexed },
+                    homeDirectory: homeDirectory
+                )
+            } catch {
+                health[host] = SkillIndexHealth(requestedMode: mode, state: .unavailable(.inspectionFailed(error.localizedDescription)))
+            }
+        }
+        return health
+    }
+
+    func setIndexMode(_ mode: SkillIndexMode, for host: AgentHost) async {
+        await synchronizeIndex(for: host, selecting: mode)
+    }
+
+    func repairIndex(for host: AgentHost) async {
+        await synchronizeIndex(for: host, selecting: nil)
+    }
+
+    private func synchronizeIndex(for host: AgentHost, selecting mode: SkillIndexMode?) async {
+        guard registryReady, activeRun == nil,
+              HostProfiles.all.contains(where: { $0.host == host && $0.verificationStatus.isWritable })
+        else { return }
+        activeRun = .projectionSync
+        defer { activeRun = nil }
+        indexActionErrors[host] = nil
+        if let mode {
+            do {
+                try await registry.setIndexMode(mode, for: host)
+            } catch {
+                publishProjectionRegistryError(error)
+                indexActionErrors[host] = projectionError
+                return
+            }
+        }
+        await publishDiscovery(projectionRefresh: .index(host))
+        if let projectionError {
+            indexActionErrors[host] = projectionError
+        } else if let health = readModel.indexHealthByHost[host],
+                  health.state == .notGenerated || health.state == .unavailable(.modeMismatch) ||
+                      health.state == .unavailable(.missingDirectory),
+                  let conflict = projectionConflicts.first(where: { $0.host == host }) {
+            indexActionErrors[host] = conflict.recoverySuggestion
+        }
     }
 
     func requestTakeover(for skillIdentity: SkillIdentity, initialLevel: ExposureLevel? = nil) {
@@ -428,22 +493,32 @@ final class AppModel: ObservableObject {
         }
     }
 
-    private func synchronizeProjections(_ desired: [DesiredManagedSkill], refresh: ProjectionRefresh) {
+    private func synchronizeProjections(
+        _ desired: [DesiredManagedSkill], indexModes: [AgentHost: SkillIndexMode], refresh: ProjectionRefresh
+    ) {
         projectionError = nil
-        projectionConflicts = []
+        if case .index(let host) = refresh {
+            projectionConflicts.removeAll { $0.host == host }
+        } else {
+            projectionConflicts = []
+        }
         reconciliationWriteOperationsCount = 0
         guard !desired.isEmpty else { return }
         do {
             let report: ReconciliationReport
             switch refresh {
             case .reconcile:
-                report = try projectionReconciler.reconcile(desiredSkills: desired, homeDirectory: homeDirectory)
+                report = try projectionReconciler.reconcile(desiredSkills: desired, indexModes: indexModes, homeDirectory: homeDirectory)
+            case .index(let host):
+                report = try projectionReconciler.reconcile(
+                    desiredSkills: desired, indexModes: indexModes, homeDirectory: homeDirectory, limitingTo: host
+                )
             case .takeover(let preview):
                 report = try projectionReconciler.executeTakeover(
-                    preview: preview, desiredSkills: desired, homeDirectory: homeDirectory
+                    preview: preview, desiredSkills: desired, indexModes: indexModes, homeDirectory: homeDirectory
                 )
             }
-            projectionConflicts = report.conflicts
+            projectionConflicts += report.conflicts
             reconciliationWriteOperationsCount = report.writeOperationsCount
         } catch {
             reconciliationWriteOperationsCount = nil

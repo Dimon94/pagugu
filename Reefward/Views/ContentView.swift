@@ -6,6 +6,7 @@ struct ContentView: View {
     @State private var reader: SkillReaderSelection?
     @State private var showsProjectScanRoots = false
     @State private var showsProjectRootImporter = false
+    @State private var showsSkillIndex = false
     @State private var showsRecentActivity = false
     @State private var updateRequest: UpdateRequest?
 
@@ -52,6 +53,9 @@ struct ContentView: View {
                     await model.removeProjectScanRoot(canonicalPath: canonicalPath)
                 }
             )
+        }
+        .sheet(isPresented: $showsSkillIndex) {
+            SkillIndexSheet(model: model)
         }
         .sheet(isPresented: $showsRecentActivity) {
             RecentActivitySheet(
@@ -123,6 +127,7 @@ struct ContentView: View {
             .help(model.canStartCheckRun ? "检查全部来源仓库的更新" : model.checkRunDisabledReason)
         }
         Button("扫描范围", systemImage: "folder.badge.gearshape") { showsProjectScanRoots = true }
+        Button("技能索引", systemImage: "list.bullet.rectangle") { showsSkillIndex = true }
         Button("最近活动", systemImage: "clock.arrow.circlepath") { showsRecentActivity = true }
     }
 
@@ -131,6 +136,98 @@ struct ContentView: View {
         updateRequest = UpdateRequest(
             skill: skill, eligibleCheckoutPaths: [path], preselectedCheckoutPath: path
         )
+    }
+}
+
+private struct SkillIndexSheet: View {
+    @ObservedObject var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Space.section) {
+            HStack {
+                Text("技能索引").font(DesignTokens.Fonts.panelTitle)
+                Spacer()
+                Button("完成") { dismiss() }.keyboardShortcut(.defaultAction)
+            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: DesignTokens.Space.block) {
+                    ForEach([AgentHost.codex, .claude, .pi, .antigravity], id: \.self) { host in
+                        if let health = model.readModel.indexHealthByHost[host] {
+                            if host != .codex { Divider() }
+                            hostRow(host, health: health)
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .padding(DesignTokens.Space.sheetPadding)
+        .frame(width: 630, height: 495)
+        .task { await model.refreshIndexHealth() }
+    }
+
+    @ViewBuilder
+    private func hostRow(_ host: AgentHost, health: SkillIndexHealth) -> some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Space.row) {
+            HStack {
+                Text(host.displayName).font(DesignTokens.Fonts.heading)
+                Spacer()
+                if host != .antigravity {
+                    Text("已选 " + modeName(health.requestedMode)).foregroundStyle(.secondary)
+                }
+            }
+            if case .locked(let reason) = health.state {
+                Label(reason, systemImage: "lock").foregroundStyle(.secondary)
+            } else {
+                let actual = health.actualMode.map(modeName) ?? (health.state == .notGenerated ? "未生成索引" : "未知")
+                let count = health.indexedCount.map { "\($0) 条" } ?? "未知"
+                Text("实际：\(actual) · 收录 \(count) · CLI \(cliStatus(health.cliStatus))")
+                Text("发现预算估算　L1 \(tokens(health.l1EstimatedTokens)) · L2 \(tokens(health.l2EstimatedTokens))")
+                    .font(DesignTokens.Fonts.caption).foregroundStyle(.secondary)
+                if case .unavailable(let issue) = health.state {
+                    let prefix = health.requestedMode == .catalog ? "静态索引未就绪。" : "CLI 索引不可用。"
+                    Label(prefix + issue.localizedDescription + issue.recoverySuggestion, systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(DesignTokens.Status.warning)
+                }
+                if let error = model.indexActionErrors[host] {
+                    Text(error).foregroundStyle(DesignTokens.Status.error)
+                }
+                HStack {
+                    if health.state == .ready, health.actualMode == .catalog, (health.indexedCount ?? 0) > 50 {
+                        Text("已超过 50 条，建议使用 CLI Top-5。")
+                    }
+                    if case .unavailable = health.state {
+                        Button(health.requestedMode == .catalog ? "重试静态索引" : "修复索引") {
+                            Task { await model.repairIndex(for: host) }
+                        }
+                    }
+                    Button(health.requestedMode == .catalog ? "使用 CLI Top-5" : "切回静态") {
+                        Task { await model.setIndexMode(health.requestedMode == .catalog ? .cliTop5 : .catalog, for: host) }
+                    }
+                }
+                .disabled(model.activeRun != nil || !model.registryReady)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func modeName(_ mode: SkillIndexMode) -> String {
+        mode == .catalog ? "静态 catalog.tsv" : "CLI Top-5"
+    }
+
+    private func tokens(_ count: Int?) -> String {
+        count.map { "\($0) token" } ?? "未知"
+    }
+
+    private func cliStatus(_ status: SkillIndexHealth.CLIStatus?) -> String {
+        switch status {
+        case .available: "可执行"
+        case .unavailable: "不可用"
+        case .notNeeded: "无需使用"
+        case .notGenerated: "未生成"
+        case nil: "未知"
+        }
     }
 }
 
