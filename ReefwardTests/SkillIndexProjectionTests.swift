@@ -38,7 +38,7 @@ final class SkillIndexProjectionTests: XCTestCase {
             preview: preview, desiredSkills: twenty, indexModes: cli, homeDirectory: fixture.home
         )
         XCTAssertTrue(takeover.conflicts.isEmpty)
-        XCTAssertEqual(takeover.indexedCountByHost, [.codex: 20, .claude: 1, .pi: 1])
+        XCTAssertEqual(takeover.indexedCountByHost, [.codex: 20, .claude: 1, .pi: 1, .antigravity: 1])
         let directory = index(.codex, in: fixture)
         let entryURL = directory.appendingPathComponent("SKILL.md")
         let initialEntry = try fixture.text(entryURL)
@@ -303,13 +303,13 @@ final class SkillIndexProjectionTests: XCTestCase {
     func testS6LastItemRemovalAndSafeFastForwardRecompileInSelectedMode() async throws {
         let fixture = try ManagedProjectionTests.fixture(for: self)
         let desired = fixture.desired("guide", levels: [.codex: .indexed, .antigravity: .indexed])
-        let excluded = [".agents/skills", ".gemini/config/skills"].map { root in fixture.home.appendingPathComponent(root) }
+        let excluded = [".agents/skills"].map { root in fixture.home.appendingPathComponent(root) }
         for root in excluded { try fixture.write("其他宿主内容", at: root.appendingPathComponent("marker")) }
         let protected = try excluded.map { try fixture.snapshot($0) }
         let directory = index(.codex, in: fixture)
         _ = try reconcile([desired], modes: cli, in: fixture)
 
-        let manual = fixture.desired("guide", levels: [.codex: .manualOnly])
+        let manual = fixture.desired("guide", levels: [.codex: .manualOnly, .antigravity: .manualOnly])
         XCTAssertEqual(try reconcile([manual], modes: cli, in: fixture).indexedCountByHost[.codex], 0)
         XCTAssertFalse(fm.fileExists(atPath: directory.path))
         let empty = try inspect(.cliTop5, expectsIndex: false, in: fixture)
@@ -318,10 +318,10 @@ final class SkillIndexProjectionTests: XCTestCase {
         XCTAssertEqual(empty.indexedCount, 0)
         XCTAssertEqual(empty.l1EstimatedTokens, 0)
         XCTAssertEqual(empty.l2EstimatedTokens, 0)
-        let locked = try reconciler.inspectIndex(
-            for: .antigravity, requested: .cliTop5, expectsIndex: true, homeDirectory: fixture.home
+        let emptyAntigravity = try reconciler.inspectIndex(
+            for: .antigravity, requested: .cliTop5, expectsIndex: false, homeDirectory: fixture.home
         )
-        XCTAssertEqual(locked.state, .locked("运行时未证实 — 已锁定只读"))
+        XCTAssertEqual(emptyAntigravity.state, .notGenerated)
         _ = try reconcile([desired], modes: cli, in: fixture)
         XCTAssertEqual(try search("检索指南", at: directory).stdout, fixture.target(.codex, "guide/SKILL.md").path + "\n")
 

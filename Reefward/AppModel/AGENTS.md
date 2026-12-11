@@ -9,10 +9,15 @@
 - 调和前读取 Registry 锚定检出的实时 Git 事实，将规范化来源键交给 ManagedProjection。发布发现复用同一份本地 Git 事实。
 - `requestTakeover(for:initialLevel:)` 接收当前可接管的 Skill Identity。预览披露档位、专属目标和已归因个人软链接的影响。取消清空预览。确认消费当前预览，先保存 Registry v3 记录和档位，再执行接管并刷新发现。持久化失败通过 `projectionError` 呈现，逐宿主冲突通过 `projectionConflicts` 呈现。
 - 首次确认随接管记录保存预览中已核实的共享旧链接。重扫和重启复用这次确认，待冲突消除后完成替换。
-- 切档只接受已接管且上游可用的 Skill。逐宿主切档、启停和全已验证宿主切档持久化目标档位后调和同步。启用回到「按需搜索」，停用移除该宿主受管投影。Antigravity 依据 HostProfile 锁定。结果按受影响宿主报告。
+- 切档只接受已接管且上游可用的 Skill。逐宿主切档、启停和全已验证宿主切档持久化目标档位后调和同步。启用缺项或停用的宿主时采用「按需搜索」。首次为 Antigravity 保存按需主张前，接管或切档预览披露个人规则，取消零写。结果按受影响宿主报告。
 - `activeRun` 串行化 Check Run、Update Run 和调和同步。更新成功后保留结果，立即使用最新检出调和，再发布发现。post-verify 事实仅在同次刷新且仍匹配实时 Git 身份与状态时使用。更新取消或失败后，目标检出须重新检查。Git 结果与投影冲突分别呈现。
 - `uninstallLegacyPiExtension()` 委派 LegacyResidue 实时核实并卸载 Pi 独占文件，发布剩余残留或具体失败。来源映射仍只绑定用户选定的复制 Installation。
 - AppModel 同时持有 Project Scan Root、审计历史和受限恢复入口。`RegistryResetting` 由生产 `AppRegistry` 实现。重置成功发布保留的原文件路径。
+
+## `AntigravityRequest.swift` 文件合同（L3–L6）
+
+- `inspectAntigravityRequest(at:)` 只读打开用户所选原生会话 SQLite 文件。按请求序号倒序，选最近一条含完整技能段的系统提示，发布来源路径、请求序号、时间与规则和索引的独立观测。
+- 原生请求按 `gen_metadata` 的 protobuf 系统指令字段 `1.1` 解析。结束的会话无 SQLite 伴随文件时按不可变数据库读取。历史用户输入与工具结果不参与判断。无法识别时清空观测。视图关闭面板时释放摘要，Registry 不持久化观测或请求原文。
 
 ## `SkillReadModel.swift` 文件合同（L3）
 

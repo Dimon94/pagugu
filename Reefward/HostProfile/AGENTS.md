@@ -7,4 +7,4 @@
 ## `HostProfile.swift` 文件合同（L3）
 
 - `HostProfiles.personalSkillRoots()` 派生个人扫描根，`hosts(for:scope:)` 按宿主档案归因。共享根只用于发现。
-- `HostVerificationStatus` 只为已验证宿主提供专属受管目标根。Claude Code、Codex 与 Pi 已验证。Antigravity 在个人与项目根参与发现，`.unverified` 档案只保存锁定原因。
+- `HostVerificationStatus` 只为已验证宿主提供专属受管目标根。四个宿主已验证。Antigravity 的受管目标是 `~/.gemini/config/skills`，个人短规则落在 `~/.gemini/GEMINI.md`。项目根和共享个人根参与发现。

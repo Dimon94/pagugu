@@ -131,7 +131,7 @@ _Avoid_: 用同名共存组做去重主键或归因依据。
 _Avoid_: 用宿主不支持的名义档位冒充实际生效档位。
 
 **宿主规则档案（Host Profile）**
-: 单个 Agent Host 的发现根、同名规则与受管写入资格。Claude Code、Codex 与 Pi 各有专属受管目标根。Antigravity 参与发现与同名诊断，登录态实证完成前锁定只读。
+: 单个 Agent Host 的发现根、同名规则与受管写入资格。Claude Code、Codex、Pi 与 Antigravity 各有专属受管目标根。Antigravity 档案还指定个人规则文件，用短指引将按需任务引到技能索引。
 _Avoid_: 把某一宿主的规则当作所有宿主的默认。
 
 **可见性主张（Visibility Claim）**

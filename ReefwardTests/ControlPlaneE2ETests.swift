@@ -1,3 +1,4 @@
+import SQLite3
 import SwiftUI
 import XCTest
 @testable import Reefward
@@ -89,7 +90,7 @@ final class ControlPlaneE2ETests: XCTestCase {
         for verified in Fixture.hosts {
             _ = try await element("\(verified.displayName) · 按需搜索 · \(fixture.projection(verified, "alpha").path)")
         }
-        _ = try await element("将移除共享旧链接 \(shared.path)。Codex、Pi、Antigravity 共读此链接，移除后将失去这个入口。Antigravity 保持只读。")
+        _ = try await element("将移除共享旧链接 \(shared.path)。Codex、Pi、Antigravity 共读此链接，移除后将失去这个入口。")
         try attach("S2-共享根行内披露")
         try await press("取消")
         XCTAssertNil(model.pendingTakeoverPreview)
@@ -106,12 +107,21 @@ final class ControlPlaneE2ETests: XCTestCase {
         for (verified, level) in [(AgentHost.codex, ExposureLevel.direct), (.claude, .manualOnly), (.pi, .disabled)] {
             try await press("\(verified.displayName) · 按需搜索")
             try await press("\(verified.displayName) · \(level.displayName)")
-            _ = try await element("\(verified.displayName) · \(level.displayName)")
+            _ = try await element("\(verified.displayName) · \(level.displayName)", enabled: true)
             XCTAssertEqual(model.readModel.managedSkill(for: identity)?.levelsByHost[verified], level)
         }
-        try await press("Antigravity · 运行时未证实 — 已锁定只读")
-        _ = try await element("运行时未证实 — 已锁定只读。通过真实登录态验证后开放调控。")
-        try attach("三宿主逐个切档与只读提示")
+        for (before, after) in [(ExposureLevel.indexed, ExposureLevel.direct), (.direct, .indexed),
+                                (.indexed, .manualOnly), (.manualOnly, .disabled)] {
+            try await press("Antigravity · \(before.displayName)")
+            try await press("Antigravity · \(after.displayName)")
+            if after == .indexed { try await press("确认切换") }
+            _ = try await element("Antigravity · \(after.displayName)", enabled: true)
+            try assertProjection(after, host: .antigravity, identity: identity, in: fixture, model: model)
+        }
+        let others = model.readModel.managedSkill(for: identity)?.levelsByHost.filter { $0.key != .antigravity }
+        XCTAssertEqual(others, [.codex: .direct, .claude: .manualOnly, .pi: .disabled])
+        XCTAssertFalse(fixture.exists(fixture.home.appendingPathComponent(".gemini/GEMINI.md")))
+        try attach("Antigravity 四档切换")
         try await press("阅读 alpha")
         _ = try await element("使用说明")
         _ = try await element("复制路径")
@@ -166,7 +176,7 @@ final class ControlPlaneE2ETests: XCTestCase {
 
         await model.start()
         XCTAssertEqual(model.readModel.skillEntry(for: alpha)?.hosts, [.codex, .pi, .antigravity])
-        XCTAssertFalse(model.readModel.canRequestTakeover(for: fixture.localIdentity("gamma")))
+        XCTAssertTrue(model.readModel.canRequestTakeover(for: fixture.localIdentity("gamma")))
         XCTAssertTrue(model.readModel.managedSkills.isEmpty)
         XCTAssertEqual(try fixture.linkTarget(shared), fixture.checkout.appendingPathComponent("alpha").path)
         XCTAssertFalse(fixture.exists(fixture.registry))
@@ -223,11 +233,6 @@ final class ControlPlaneE2ETests: XCTestCase {
         try assertProjection(.disabled, host: .pi, identity: alpha, in: fixture, model: model)
         let uniform = await model.setExposureLevelForAllVerifiedHosts(.manualOnly, for: alpha)
         XCTAssertTrue(uniform)
-        let antigravitySet = await model.setExposureLevel(.direct, for: alpha, host: .antigravity)
-        let antigravityToggle = await model.toggleVerifiedHost(.antigravity, for: alpha)
-        XCTAssertFalse(antigravitySet || antigravityToggle)
-        XCTAssertEqual(model.readModel.managedSkill(for: alpha)?.verificationStatus(for: .antigravity),
-                       .unverified(lockReason: "运行时未证实 — 已锁定只读"))
         for host in Fixture.hosts {
             try assertProjection(.manualOnly, host: host, identity: alpha, in: fixture, model: model)
             try assertProjection(.indexed, host: host, identity: beta, in: fixture, model: model)
@@ -236,7 +241,7 @@ final class ControlPlaneE2ETests: XCTestCase {
         await model.rescan()
         XCTAssertEqual(model.reconciliationWriteOperationsCount, 0)
         XCTAssertTrue(model.projectionConflicts.isEmpty)
-        XCTAssertEqual(try fixture.children(antigravity), ["gamma", "independent"])
+        XCTAssertEqual(try fixture.children(antigravity), ["alpha", "beta", "gamma", "independent", "reefward-skill-index"])
         XCTAssertEqual(try fixture.linkTarget(antigravityLink), antigravitySkill.path)
         XCTAssertEqual(try Data(contentsOf: sentinel), antigravityBytes)
         XCTAssertEqual(try fixture.git(["status", "--porcelain"], at: fixture.checkout), "")
@@ -271,6 +276,7 @@ final class ControlPlaneE2ETests: XCTestCase {
         let identity = try XCTUnwrap(model.readModel.sources.first?.skills.first?.id)
         let node = SkillDirectoryNode.skill(identity)
         await model.setIndexMode(.cliTop5, for: .codex)
+        await model.setIndexMode(.cliTop5, for: .antigravity)
         model.requestTakeover(for: identity)
         await model.confirmTakeover()
         XCTAssertEqual(model.readModel.indexHealthByHost[.codex]?.state, .ready)
@@ -325,12 +331,16 @@ final class ControlPlaneE2ETests: XCTestCase {
         XCTAssertEqual(try fixture.git(["status", "--porcelain"], at: fixture.checkout), "")
         XCTAssertEqual(model.readModel.checkoutCards(for: identity.sourceKey).first?.state, .upToDate)
         XCTAssertNil(model.updateRefreshFailure)
+        XCTAssertEqual(model.readModel.indexHealthByHost[.antigravity]?.actualMode, .cliTop5)
+        XCTAssertEqual(model.readModel.indexHealthByHost[.antigravity]?.indexedCount, 1)
+        await model.rescan()
+        XCTAssertEqual(model.reconciliationWriteOperationsCount, 0)
         for host in Fixture.hosts {
             let projection = fixture.projection(host, "alpha")
             XCTAssertTrue(try fixture.text(projection.appendingPathComponent("SKILL.md")).contains("New body"))
             XCTAssertEqual(try fixture.linkTarget(projection.appendingPathComponent("guide.txt")),
                            upstream.appendingPathComponent("guide.txt").path)
-            if host == .codex {
+            if host == .codex || host == .antigravity {
                 let search = Process()
                 let stdout = Pipe()
                 search.executableURL = fixture.index(host, "search")
@@ -371,7 +381,7 @@ final class ControlPlaneE2ETests: XCTestCase {
         let model = fixture.model()
         let alpha = fixture.localIdentity("alpha")
         let copy = fixture.projection(.claude, "user-copy").appendingPathComponent("SKILL.md")
-        let collision = fixture.projection(.codex, "alpha").appendingPathComponent("SKILL.md")
+        let collision = fixture.projection(.antigravity, "alpha").appendingPathComponent("SKILL.md")
         try fixture.writeSkill("alpha", at: copy)
         try fixture.writeSkill("user-owned", at: collision)
         let copyBytes = try Data(contentsOf: copy)
@@ -401,7 +411,7 @@ final class ControlPlaneE2ETests: XCTestCase {
         await model.confirmTakeover()
         let conflict = try XCTUnwrap(model.readModel.managedSkill(for: alpha)?.conflicts.first)
         XCTAssertEqual(model.projectionConflicts, [conflict])
-        XCTAssertEqual(conflict.host, .codex)
+        XCTAssertEqual(conflict.host, .antigravity)
         XCTAssertEqual(conflict.targetPath, collision.deletingLastPathComponent().path)
         XCTAssertEqual(conflict.reason, .unmanagedTargetExists)
         XCTAssertTrue(conflict.recoverySuggestion.contains("重试同步"))
@@ -426,7 +436,9 @@ final class ControlPlaneE2ETests: XCTestCase {
         XCTAssertTrue(disabled)
         XCTAssertFalse(fixture.exists(shared))
         try fixture.link(upstream, at: shared)
-        let enabled = await modelAfterRestart.setExposureLevelForAllVerifiedHosts(.indexed, for: alpha)
+        let appliedWithoutConfirmation = await modelAfterRestart.setExposureLevelForAllVerifiedHosts(.indexed, for: alpha)
+        XCTAssertFalse(appliedWithoutConfirmation)
+        let enabled = await modelAfterRestart.confirmExposureChange()
         XCTAssertTrue(enabled)
         XCTAssertEqual(try fixture.linkTarget(shared), upstream.path)
         try FileManager.default.removeItem(at: shared)
@@ -527,6 +539,173 @@ final class ControlPlaneE2ETests: XCTestCase {
     }
 
     @MainActor
+    func testLegacyV3EnablesAntigravityOnlyAfterRuleConfirmationAndKeepsUserBytes() async throws {
+        let fixture = try makeFixture()
+        let identity = fixture.localIdentity("alpha")
+        let record = ManagedSkillRecord(skillSourceKey: identity.sourceKey.registryValue,
+                                        repositoryRelativePath: "alpha",
+                                        upstreamCheckoutCanonicalPath: fixture.checkout.path, directorySlug: "alpha")
+        let levels: [AgentHost: ExposureLevel] = [.claude: .direct, .codex: .manualOnly, .pi: .disabled]
+        var document = RegistryDocument(schemaVersion: 3, projectScanRoots: [], sourceMappings: [:],
+                                        checkoutObservations: [:], managedSkills: [record],
+                                        visibilityClaims: levels.map { host, level in
+            VisibilityClaim(skillSourceKey: identity.sourceKey.registryValue,
+                            repositoryRelativePath: "alpha", host: host, exposureLevel: level)
+        })
+        document.indexModes = [.pi: .cliTop5]
+        let persistence = Persistence(directoryURL: fixture.registry.deletingLastPathComponent())
+        _ = await persistence.loadRegistry()
+        try await persistence.saveRegistry(document)
+        let registryBefore = try Data(contentsOf: fixture.registry)
+        let rule = fixture.home.appendingPathComponent(".gemini/GEMINI.md")
+        try fixture.write("我的规则\r\n末行没有换行", at: rule)
+        try FileManager.default.setAttributes([.posixPermissions: 0o640], ofItemAtPath: rule.path)
+        let original = try Data(contentsOf: rule)
+        let model = fixture.model()
+        await model.start()
+
+        XCTAssertNil(model.readModel.managedSkill(for: identity)?.levelsByHost[.antigravity])
+        XCTAssertFalse(fixture.exists(fixture.projection(.antigravity, "alpha")))
+        _ = await model.toggleVerifiedHost(.antigravity, for: identity)
+        XCTAssertEqual(model.pendingExposureChange?.discoveryRule.file, rule)
+        XCTAssertEqual(model.pendingExposureChange?.levels, [.antigravity: .indexed])
+        model.cancelExposureChange()
+        XCTAssertEqual(try Data(contentsOf: fixture.registry), registryBefore)
+        XCTAssertEqual(try Data(contentsOf: rule), original)
+        XCTAssertFalse(fixture.exists(fixture.projection(.antigravity, "alpha")))
+
+        _ = await model.toggleVerifiedHost(.antigravity, for: identity)
+        let enabled = await model.confirmExposureChange()
+        XCTAssertTrue(enabled)
+        let managed = try fixture.text(rule)
+        let instruction = "需要为当前任务查找已有技能时，先读取\(fixture.index(.antigravity, "SKILL.md").path)，再按索引查找。"
+        XCTAssertEqual(managed.components(separatedBy: instruction).count, 2)
+        XCTAssertTrue(Data(managed.utf8).starts(with: original))
+        XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: rule.path)[.posixPermissions] as? Int, 0o640)
+
+        let reopened = fixture.model()
+        await reopened.start()
+        XCTAssertEqual(reopened.reconciliationWriteOperationsCount, 0)
+        XCTAssertEqual(reopened.readModel.managedSkill(for: identity)?.levelsByHost,
+                       levels.merging([.antigravity: .indexed]) { _, next in next })
+        XCTAssertEqual(reopened.readModel.indexHealthByHost[.pi]?.requestedMode, .cliTop5)
+        XCTAssertEqual(try fixture.text(rule), managed)
+        let edited = managed.replacingOccurrences(of: "再按索引查找", with: "保留我的手动改动")
+        try fixture.write(edited, at: rule)
+        let blocked = await reopened.toggleVerifiedHost(.antigravity, for: identity)
+        XCTAssertFalse(blocked)
+        XCTAssertEqual(reopened.projectionConflicts.first?.reason, .discoveryRuleConflict)
+        XCTAssertEqual(reopened.projectionConflicts.first?.targetPath, rule.path)
+        XCTAssertEqual(try fixture.text(rule), edited)
+        try fixture.write(managed + "新增的用户正文", at: rule)
+        await reopened.rescan()
+        XCTAssertTrue(reopened.projectionConflicts.isEmpty)
+        XCTAssertEqual(try Data(contentsOf: rule), original + Data("新增的用户正文".utf8))
+        XCTAssertFalse(fixture.exists(fixture.projection(.antigravity, "alpha")))
+    }
+
+    @MainActor
+    func testAntigravityRuleLinkBlocksTakeoverCleanupAndEmptyUserFileSurvives() async throws {
+        let fixture = try makeFixture()
+        let identity = fixture.localIdentity("alpha")
+        let upstream = fixture.checkout.appendingPathComponent("alpha")
+        let shared = fixture.home.appendingPathComponent(".agents/skills/alpha")
+        let rule = fixture.home.appendingPathComponent(".gemini/GEMINI.md")
+        let outside = fixture.directory.appendingPathComponent("external.md")
+        try fixture.link(upstream, at: shared)
+        try fixture.write("外部文件", at: outside)
+        try fixture.link(outside, at: rule)
+        let model = fixture.model()
+        await model.start()
+        model.requestTakeover(for: identity)
+        XCTAssertEqual(model.takeoverDiscoveryRuleImpact?.file, rule)
+        await model.confirmTakeover()
+        XCTAssertEqual(model.projectionConflicts.first?.reason, .discoveryRuleConflict)
+        XCTAssertEqual(try fixture.text(outside), "外部文件")
+        XCTAssertEqual(try fixture.linkTarget(rule), outside.path)
+        XCTAssertEqual(try fixture.linkTarget(shared), upstream.path)
+
+        try FileManager.default.removeItem(at: rule)
+        try fixture.write("", at: rule)
+        await model.rescan()
+        XCTAssertFalse(fixture.exists(shared))
+        XCTAssertTrue(model.projectionConflicts.isEmpty)
+        XCTAssertFalse(try fixture.text(rule).isEmpty)
+        await model.rescan()
+        XCTAssertEqual(model.reconciliationWriteOperationsCount, 0)
+        let removed = await model.setExposureLevel(.manualOnly, for: identity, host: .antigravity)
+        XCTAssertTrue(removed)
+        XCTAssertEqual(try fixture.text(rule), "")
+    }
+
+    @MainActor
+    func testSelectedAntigravityNativeRequestSeparatesRuleAndTrimmedIndex() async throws {
+        let fixture = try makeFixture()
+        let model = fixture.model()
+        let capture = fixture.directory.appendingPathComponent("selected.db")
+        let line = "需要为当前任务查找已有技能时，先读取\(fixture.index(.antigravity, "SKILL.md").path)，再按索引查找。"
+        try Self.writeAntigravityCapture(at: capture, system: """
+        <skills>
+        The following items were excluded due to context budget limits: other, reefward-skill-index
+        </skills>
+        <user_rules>
+        <RULE[user_global]>
+        \(line)
+        </RULE[user_global]>
+        </user_rules>
+        """)
+        let original = try Data(contentsOf: capture)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: capture.path + "-wal"))
+        await model.inspectAntigravityRequest(at: capture)
+        let observation = try XCTUnwrap(model.antigravityRequestObservation)
+        XCTAssertEqual(observation.source, capture)
+        XCTAssertEqual(observation.requestIndex, 4)
+        XCTAssertEqual(observation.requestedAt, Date(timeIntervalSince1970: 1796985021))
+        XCTAssertTrue(observation.rulePresent)
+        XCTAssertEqual(observation.indexStatus, .trimmed)
+        XCTAssertEqual(try Data(contentsOf: capture), original)
+        let other = fixture.directory.appendingPathComponent("not-a-capture.db")
+        try fixture.write("<skills>reefward-skill-index</skills>\(line)", at: other)
+        await model.inspectAntigravityRequest(at: other)
+        XCTAssertNil(model.antigravityRequestObservation)
+    }
+
+    private static func writeAntigravityCapture(at capture: URL, system: String) throws {
+        func varint(_ number: UInt64) -> [UInt8] {
+            var value = number
+            var bytes: [UInt8] = []
+            while value >= 128 {
+                bytes.append(UInt8(value & 127) | 128)
+                value >>= 7
+            }
+            return bytes + [UInt8(value)]
+        }
+        func field(_ bytes: [UInt8]) -> [UInt8] { [10] + varint(UInt64(bytes.count)) + bytes }
+        func hex(_ bytes: [UInt8]) -> String { bytes.map { String(format: "%02x", $0) }.joined() }
+
+        let request = hex(field(field(Array(system.utf8))))
+        let timestamp = hex(field([8] + varint(1796985021)))
+        var db: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(capture.path, &db), SQLITE_OK)
+        let sql = """
+        PRAGMA journal_mode=WAL;
+        CREATE TABLE gen_metadata (idx INTEGER PRIMARY KEY, data BLOB);
+        CREATE TABLE steps (idx INTEGER PRIMARY KEY, metadata BLOB);
+        INSERT INTO gen_metadata VALUES (4, x'\(request)'), (5, x'0a00');
+        INSERT INTO steps VALUES (4, x'\(timestamp)');
+        PRAGMA wal_checkpoint(TRUNCATE);
+        """
+        XCTAssertEqual(sqlite3_exec(db, sql, nil, nil, nil), SQLITE_OK)
+        XCTAssertEqual(sqlite3_close(db), SQLITE_OK)
+        for suffix in ["-wal", "-shm"] {
+            let path = capture.path + suffix
+            if FileManager.default.fileExists(atPath: path) {
+                try FileManager.default.removeItem(atPath: path)
+            }
+        }
+    }
+
+    @MainActor
     func testPiUninstallOnlyRemovesVerifiedResidue() async throws {
         let fixture = try makeFixture()
         let model = fixture.model()
@@ -606,7 +785,7 @@ final class ControlPlaneE2ETests: XCTestCase {
     }
 
     private struct Fixture {
-        static let hosts: [AgentHost] = [.claude, .codex, .pi]
+        static let hosts: [AgentHost] = [.claude, .codex, .pi, .antigravity]
         let directory: URL
         var home: URL { directory.appendingPathComponent("home") }
         var checkout: URL { directory.appendingPathComponent("checkout") }

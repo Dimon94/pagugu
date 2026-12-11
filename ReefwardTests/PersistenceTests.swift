@@ -88,8 +88,8 @@ final class PersistenceTests: XCTestCase {
                 expectedKind: .corrupt
             ),
             Case(
-                name: "未证实宿主主张不入 Registry",
-                json: #"{"schemaVersion":3,"projectScanRoots":[],"sourceMappings":{},"checkoutObservations":{},"managedSkills":[],"visibilityClaims":[{"skillSourceKey":"github.com/Owner/repo","repositoryRelativePath":"skills/example","host":"antigravity","exposureLevel":"manualOnly"}]}"#,
+                name: "未知宿主主张不入 Registry",
+                json: #"{"schemaVersion":3,"projectScanRoots":[],"sourceMappings":{},"checkoutObservations":{},"managedSkills":[],"visibilityClaims":[{"skillSourceKey":"github.com/Owner/repo","repositoryRelativePath":"skills/example","host":"unknown","exposureLevel":"manualOnly"}]}"#,
                 expectedKind: .corrupt
             ),
             Case(

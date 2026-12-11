@@ -107,6 +107,23 @@ struct ProjectionDisk {
                         conflict($0, host, index, Blocked(reason: .indexUnavailable(issue)))
                     })
                 }
+                let wantsRule = hostSkills.contains { $0.levelsByHost[host] == .indexed }
+                if let profile = HostProfiles.all.first(where: { $0.host == host }),
+                   let impact = DiscoveryRuleImpact(profile: profile, home: home),
+                   !hostSkills.isEmpty,
+                   !wantsRule || (result.count > 0 && result.issue == nil) {
+                    do {
+                        try checkDirectoryPath(impact.file.deletingLastPathComponent())
+                        try checkOutsideCheckouts(impact.file)
+                        if try DiscoveryRule.reconcile(impact, wantsRule: wantsRule) { writes += 1 }
+                    } catch {
+                        let ruleError: Error = if error is DiscoveryRule.Conflict {
+                            Blocked(reason: .discoveryRuleConflict)
+                        } else { error }
+                        let affected = wantsRule ? hostSkills.filter { $0.levelsByHost[host] == .indexed } : hostSkills
+                        conflicts.append(contentsOf: affected.map { conflict($0, host, impact.file, ruleError) })
+                    }
+                }
             } catch {
                 counts[host] = 0
                 let affected = indexed.isEmpty ? Array(hostSkills.prefix(1)) : indexed.map(\.0)

@@ -45,6 +45,7 @@ struct HostProjectionConflict: Equatable, Sendable {
         case invalidSlug
         case invalidIndexPath
         case indexUnavailable(SkillIndexIssue)
+        case discoveryRuleConflict
         case ioFailure(String)
     }
 
@@ -69,6 +70,8 @@ struct HostProjectionConflict: Equatable, Sendable {
             return "技能路径无法写入索引。请将此技能设为仅手动，或接管路径为单行且无制表符的技能。"
         case .indexUnavailable(let issue):
             return "\(issue.localizedDescription) \(issue.recoverySuggestion)"
+        case .discoveryRuleConflict:
+            return "个人规则包含改动、链接或归属不明的受管段。请检查该段或规则文件后重试同步。"
         case .ioFailure(let detail):
             return "同步失败。\(detail) 请检查目标路径与权限后重试。"
         }
