@@ -1,3 +1,4 @@
+import Darwin
 import SQLite3
 import SwiftUI
 import XCTest
@@ -558,8 +559,31 @@ final class ControlPlaneE2ETests: XCTestCase {
         try await persistence.saveRegistry(document)
         let registryBefore = try Data(contentsOf: fixture.registry)
         let rule = fixture.home.appendingPathComponent(".gemini/GEMINI.md")
-        try fixture.write("我的规则\r\n末行没有换行", at: rule)
+        try fixture.write("我的规则\r\n末行保留换行\n", at: rule)
+        var groups = [gid_t](repeating: 0, count: Int(getgroups(0, nil)))
+        XCTAssertEqual(getgroups(Int32(groups.count), &groups), Int32(groups.count))
+        let group = groups.first { $0 != 0 && $0 != getegid() } ?? getegid()
+        XCTAssertEqual(chown(rule.path, uid_t.max, group), 0)
         try FileManager.default.setAttributes([.posixPermissions: 0o640], ofItemAtPath: rule.path)
+        let commentName = "com.apple.metadata:kMDItemFinderComment"
+        let comment = try PropertyListSerialization.data(fromPropertyList: "personal note", format: .binary, options: 0)
+        XCTAssertEqual(comment.withUnsafeBytes { setxattr(rule.path, commentName, $0.baseAddress, $0.count, 0, 0) }, 0)
+        let fork = URL(fileURLWithPath: rule.path + "/..namedfork/rsrc")
+        let attached = Data("original attached data".utf8)
+        try attached.write(to: fork)
+        func assertMetadata() throws {
+            let attributes = try FileManager.default.attributesOfItem(atPath: rule.path)
+            XCTAssertEqual(attributes[.ownerAccountID] as? UInt32, getuid())
+            XCTAssertEqual(attributes[.groupOwnerAccountID] as? UInt32, group)
+            XCTAssertEqual(attributes[.posixPermissions] as? Int, 0o640)
+            var retrieved = Data(count: comment.count)
+            let size = retrieved.withUnsafeMutableBytes {
+                getxattr(rule.path, commentName, $0.baseAddress, $0.count, 0, 0)
+            }
+            XCTAssertEqual(size, comment.count)
+            XCTAssertEqual(retrieved, comment)
+            XCTAssertEqual(try Data(contentsOf: fork), attached)
+        }
         let original = try Data(contentsOf: rule)
         let model = fixture.model()
         await model.start()
@@ -581,7 +605,7 @@ final class ControlPlaneE2ETests: XCTestCase {
         let instruction = "需要为当前任务查找已有技能时，先读取\(fixture.index(.antigravity, "SKILL.md").path)，再按索引查找。"
         XCTAssertEqual(managed.components(separatedBy: instruction).count, 2)
         XCTAssertTrue(Data(managed.utf8).starts(with: original))
-        XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: rule.path)[.posixPermissions] as? Int, 0o640)
+        try assertMetadata()
 
         let reopened = fixture.model()
         await reopened.start()
@@ -597,10 +621,14 @@ final class ControlPlaneE2ETests: XCTestCase {
         XCTAssertEqual(reopened.projectionConflicts.first?.reason, .discoveryRuleConflict)
         XCTAssertEqual(reopened.projectionConflicts.first?.targetPath, rule.path)
         XCTAssertEqual(try fixture.text(rule), edited)
-        try fixture.write(managed + "新增的用户正文", at: rule)
+        let separatorEdited = managed.replacingOccurrences(of: "\n\n<!-- reefward:skill-discovery:appended",
+                                                            with: "\n<!-- reefward:skill-discovery:appended")
+        XCTAssertNotEqual(separatorEdited, managed)
+        try fixture.write(separatorEdited + "新增的用户正文", at: rule)
         await reopened.rescan()
         XCTAssertTrue(reopened.projectionConflicts.isEmpty)
         XCTAssertEqual(try Data(contentsOf: rule), original + Data("新增的用户正文".utf8))
+        try assertMetadata()
         XCTAssertFalse(fixture.exists(fixture.projection(.antigravity, "alpha")))
     }
 
@@ -630,9 +658,18 @@ final class ControlPlaneE2ETests: XCTestCase {
         await model.rescan()
         XCTAssertFalse(fixture.exists(shared))
         XCTAssertTrue(model.projectionConflicts.isEmpty)
-        XCTAssertFalse(try fixture.text(rule).isEmpty)
+        let installed = try fixture.text(rule)
+        XCTAssertFalse(installed.isEmpty)
         await model.rescan()
         XCTAssertEqual(model.reconciliationWriteOperationsCount, 0)
+        let unmarked = installed.components(separatedBy: "\n")
+            .filter { !$0.hasPrefix("<!-- reefward:skill-discovery:") }.joined(separator: "\n")
+        try fixture.write(unmarked, at: rule)
+        await model.rescan()
+        XCTAssertEqual(model.projectionConflicts.first?.reason, .discoveryRuleConflict)
+        XCTAssertEqual(model.reconciliationWriteOperationsCount, 0)
+        XCTAssertEqual(try fixture.text(rule), unmarked)
+        try fixture.write(installed, at: rule)
         let removed = await model.setExposureLevel(.manualOnly, for: identity, host: .antigravity)
         XCTAssertTrue(removed)
         XCTAssertEqual(try fixture.text(rule), "")
@@ -656,18 +693,33 @@ final class ControlPlaneE2ETests: XCTestCase {
         """)
         let original = try Data(contentsOf: capture)
         XCTAssertFalse(FileManager.default.fileExists(atPath: capture.path + "-wal"))
-        await model.inspectAntigravityRequest(at: capture)
-        let observation = try XCTUnwrap(model.antigravityRequestObservation)
+        let selected = await model.inspectAntigravityRequest(at: capture)
+        let observation = try XCTUnwrap(selected)
         XCTAssertEqual(observation.source, capture)
         XCTAssertEqual(observation.requestIndex, 4)
         XCTAssertEqual(observation.requestedAt, Date(timeIntervalSince1970: 1796985021))
         XCTAssertTrue(observation.rulePresent)
         XCTAssertEqual(observation.indexStatus, .trimmed)
         XCTAssertEqual(try Data(contentsOf: capture), original)
+
+        var writer: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(capture.path, &writer), SQLITE_OK)
+        defer { sqlite3_close(writer) }
+        let newRequest = "INSERT INTO gen_metadata SELECT 6, data FROM gen_metadata WHERE idx = 4;"
+        XCTAssertEqual(sqlite3_exec(writer, "PRAGMA wal_autocheckpoint=0; " + newRequest, nil, nil, nil), SQLITE_OK)
+        let sourceFiles = [capture, URL(fileURLWithPath: capture.path + "-wal"), URL(fileURLWithPath: capture.path + "-shm")]
+        let before = try sourceFiles.map { try Data(contentsOf: $0) }
+        XCTAssertGreaterThan(before[1].count, 32)
+        let active = await model.inspectAntigravityRequest(at: capture)
+        XCTAssertNil(active)
+        for (file, bytes) in zip(sourceFiles, before) {
+            XCTAssertEqual(try Data(contentsOf: file), bytes, file.lastPathComponent)
+        }
+
         let other = fixture.directory.appendingPathComponent("not-a-capture.db")
         try fixture.write("<skills>reefward-skill-index</skills>\(line)", at: other)
-        await model.inspectAntigravityRequest(at: other)
-        XCTAssertNil(model.antigravityRequestObservation)
+        let invalid = await model.inspectAntigravityRequest(at: other)
+        XCTAssertNil(invalid)
     }
 
     private static func writeAntigravityCapture(at capture: URL, system: String) throws {

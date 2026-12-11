@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import SQLite3
 
@@ -13,10 +14,9 @@ struct AntigravityRequestObservation: Equatable, Sendable {
     let indexStatus: IndexStatus
 
     static func read(from source: URL, rule: String) -> Self? {
-        let wal = FileManager.default.fileExists(atPath: source.path + "-wal")
-        let sharedMemory = FileManager.default.fileExists(atPath: source.path + "-shm")
-        guard !wal || sharedMemory else { return nil }
-        let uri = source.absoluteString + (sharedMemory ? "?mode=ro" : "?mode=ro&immutable=1")
+        let file = source.resolvingSymlinksInPath()
+        guard let initial = closedDatabase(at: file.path) else { return nil }
+        let uri = file.absoluteString + "?mode=ro&immutable=1"
         var connection: OpaquePointer?
         let opened = sqlite3_open_v2(uri, &connection, SQLITE_OPEN_READONLY | SQLITE_OPEN_URI, nil)
         defer { sqlite3_close(connection) }
@@ -54,11 +54,24 @@ struct AntigravityRequestObservation: Equatable, Sendable {
             let requestedAt = blob(statement, column: 2)
                 .flatMap { Wire($0).bytes(1) }.flatMap { Wire($0).integer(1) }
                 .map { Date(timeIntervalSince1970: TimeInterval($0)) }
+            guard let current = closedDatabase(at: file.path), initial.st_ino == current.st_ino,
+                  initial.st_dev == current.st_dev, initial.st_ctimespec.tv_sec == current.st_ctimespec.tv_sec,
+                  initial.st_ctimespec.tv_nsec == current.st_ctimespec.tv_nsec else { return nil }
             return Self(source: source, requestIndex: Int(sqlite3_column_int64(statement, 0)),
                         requestedAt: requestedAt, rulePresent: personalRules?.contains(rule) == true,
                         indexStatus: trimmed ? .trimmed : included ? .included : .notListed)
         }
         return nil
+    }
+
+    private static func closedDatabase(at path: String) -> stat? {
+        var file = stat()
+        guard lstat(path, &file) == 0, file.st_mode & S_IFMT == S_IFREG else { return nil }
+        var sidecar = stat()
+        for suffix in ["-wal", "-shm"] {
+            guard lstat(path + suffix, &sidecar) == -1, errno == ENOENT else { return nil }
+        }
+        return file
     }
 
     private static func section(_ name: String, in text: Substring) -> Substring? {

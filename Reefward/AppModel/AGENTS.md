@@ -16,8 +16,8 @@
 
 ## `AntigravityRequest.swift` 文件合同（L3–L6）
 
-- `inspectAntigravityRequest(at:)` 只读打开用户所选原生会话 SQLite 文件。按请求序号倒序，选最近一条含完整技能段的系统提示，发布来源路径、请求序号、时间与规则和索引的独立观测。
-- 原生请求按 `gen_metadata` 的 protobuf 系统指令字段 `1.1` 解析。结束的会话无 SQLite 伴随文件时按不可变数据库读取。历史用户输入与工具结果不参与判断。无法识别时清空观测。视图关闭面板时释放摘要，Registry 不持久化观测或请求原文。
+- `inspectAntigravityRequest(at:)` 只读打开用户所选原生会话 SQLite 文件。按请求序号倒序，选最近一条含完整技能段的系统提示，向调用方返回来源路径、请求序号、时间与规则和索引的独立观测。
+- 原生请求按 `gen_metadata` 的 protobuf 系统指令字段 `1.1` 解析。仅在主库版本稳定且无 WAL、SHM 伴随文件时按不可变数据库读取。存在伴随文件、读取期间主库变化或无法识别格式时返回空结果。历史用户输入与工具结果不参与判断。发起选择的面板持有摘要，关闭时释放。AppModel 和 Registry 均不保存会话观测。
 
 ## `SkillReadModel.swift` 文件合同（L3）
 

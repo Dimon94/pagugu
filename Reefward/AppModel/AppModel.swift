@@ -80,7 +80,6 @@ final class AppModel: ObservableObject {
     @Published var searchQuery = ""
     @Published private(set) var pendingTakeoverPreview: TakeoverPreview?
     @Published private(set) var pendingExposureChange: ExposureChangePreview?
-    @Published private(set) var antigravityRequestObservation: AntigravityRequestObservation?
     @Published private(set) var projectionConflicts: [HostProjectionConflict] = []
     @Published private(set) var projectionError: String?
     @Published private(set) var legacyResidueReport = LegacyResidueReport(
@@ -495,16 +494,11 @@ final class AppModel: ObservableObject {
         return DiscoveryRuleImpact(profile: profile, home: homeDirectory)
     }
 
-    func inspectAntigravityRequest(at capture: URL) async {
-        guard let impact = DiscoveryRuleImpact(profile: HostProfiles.antigravity, home: homeDirectory) else { return }
-        let observation = await Task.detached(priority: .userInitiated) {
+    func inspectAntigravityRequest(at capture: URL) async -> AntigravityRequestObservation? {
+        guard let impact = DiscoveryRuleImpact(profile: HostProfiles.antigravity, home: homeDirectory) else { return nil }
+        return await Task.detached(priority: .userInitiated) {
             AntigravityRequestObservation.read(from: capture, rule: impact.instruction)
         }.value
-        if !Task.isCancelled { antigravityRequestObservation = observation }
-    }
-
-    func clearAntigravityRequestObservation() {
-        antigravityRequestObservation = nil
     }
 
     private func applyExposureLevels(_ levels: [AgentHost: ExposureLevel], for identity: SkillIdentity) async -> Bool {
