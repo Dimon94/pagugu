@@ -213,8 +213,9 @@ final class PersistenceTests: XCTestCase {
         )
         XCTAssertEqual(
             Set(rewritten.keys),
-            ["schemaVersion", "projectScanRoots", "sourceMappings", "checkoutObservations", "managedSkills", "visibilityClaims"]
+            ["schemaVersion", "projectScanRoots", "sourceMappings", "checkoutObservations", "managedSkills", "visibilityClaims", "indexModes"]
         )
+        XCTAssertEqual(rewritten["indexModes"] as? [String: String], [:])
         XCTAssertNil(rewritten["futureOptional"])
         let directoryMode = try XCTUnwrap(
             fileManager.attributesOfItem(atPath: directoryURL.path)[.posixPermissions] as? NSNumber

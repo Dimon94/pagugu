@@ -179,20 +179,34 @@ actor AppRegistry {
         guard let document else { throw PersistenceError.notLoaded }
         var observations = document.checkoutObservations
         observations[observation.identityDigest.checkoutCanonicalPath] = observation
-        let updated = RegistryDocument(
-            schemaVersion: document.schemaVersion,
-            projectScanRoots: document.projectScanRoots,
-            sourceMappings: document.sourceMappings,
-            checkoutObservations: observations,
-            managedSkills: document.managedSkills,
-            visibilityClaims: document.visibilityClaims
-        )
+        var updated = document
+        updated.checkoutObservations = observations
         try await persistence.saveRegistry(updated)
         self.document = updated
     }
 
     func visibilityClaims() -> [VisibilityClaim] {
         document?.visibilityClaims ?? []
+    }
+
+    func indexModes() -> [AgentHost: SkillIndexMode] {
+        document?.indexModes ?? [:]
+    }
+
+    func indexMode(for host: AgentHost) -> SkillIndexMode {
+        document?.indexModes[host] ?? .catalog
+    }
+
+    func setIndexMode(_ mode: SkillIndexMode, for host: AgentHost) async throws {
+        await beginMutation()
+        defer { endMutation() }
+        guard var updated = document else { throw PersistenceError.notLoaded }
+        guard HostProfiles.all.contains(where: { $0.host == host && $0.verificationStatus.isWritable })
+        else { throw PersistenceError.invalidDocument }
+        guard indexMode(for: host) != mode else { return }
+        updated.indexModes[host] = mode
+        try await persistence.saveRegistry(updated)
+        document = updated
     }
 
     func managedSkills() -> [ManagedSkillRecord] {
@@ -251,14 +265,8 @@ actor AppRegistry {
 
         var mappings = document.sourceMappings
         mappings[installationCanonicalPath] = target
-        let updated = RegistryDocument(
-            schemaVersion: document.schemaVersion,
-            projectScanRoots: document.projectScanRoots,
-            sourceMappings: mappings,
-            checkoutObservations: document.checkoutObservations,
-            managedSkills: document.managedSkills,
-            visibilityClaims: document.visibilityClaims
-        )
+        var updated = document
+        updated.sourceMappings = mappings
         try await save(updated, as: SourceMappingError.self)
         await audit.recordSourceMapping(
             outcome: .created,
@@ -277,14 +285,8 @@ actor AppRegistry {
 
         var mappings = document.sourceMappings
         mappings.removeValue(forKey: installationCanonicalPath)
-        let updated = RegistryDocument(
-            schemaVersion: document.schemaVersion,
-            projectScanRoots: document.projectScanRoots,
-            sourceMappings: mappings,
-            checkoutObservations: document.checkoutObservations,
-            managedSkills: document.managedSkills,
-            visibilityClaims: document.visibilityClaims
-        )
+        var updated = document
+        updated.sourceMappings = mappings
         try await save(updated, as: SourceMappingError.self)
         await audit.recordSourceMapping(
             outcome: .deleted,
@@ -359,14 +361,9 @@ actor AppRegistry {
     ) async throws {
         let replacedSlots = Set(claims.map(VisibilityClaimKey.init))
         let retainedClaims = current.visibilityClaims.filter { !replacedSlots.contains(VisibilityClaimKey($0)) }
-        let updated = RegistryDocument(
-            schemaVersion: current.schemaVersion,
-            projectScanRoots: current.projectScanRoots,
-            sourceMappings: current.sourceMappings,
-            checkoutObservations: current.checkoutObservations,
-            managedSkills: records,
-            visibilityClaims: retainedClaims + claims
-        )
+        var updated = current
+        updated.managedSkills = records
+        updated.visibilityClaims = retainedClaims + claims
         guard updated != current else { return }
         try await persistence.saveRegistry(updated)
         document = updated
@@ -376,14 +373,8 @@ actor AppRegistry {
         guard let document else {
             throw ProjectScanRootError.notLoaded
         }
-        let updated = RegistryDocument(
-            schemaVersion: document.schemaVersion,
-            projectScanRoots: roots,
-            sourceMappings: document.sourceMappings,
-            checkoutObservations: document.checkoutObservations,
-            managedSkills: document.managedSkills,
-            visibilityClaims: document.visibilityClaims
-        )
+        var updated = document
+        updated.projectScanRoots = roots
         try await save(updated, as: ProjectScanRootError.self)
     }
 

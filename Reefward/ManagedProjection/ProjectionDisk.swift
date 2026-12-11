@@ -63,13 +63,13 @@ struct ProjectionDisk {
 
     mutating func reconcile(
         _ desired: [DesiredManagedSkill], indexModes: [AgentHost: SkillIndexMode], bundle: Bundle,
-        takeover: DesiredManagedSkill? = nil, replacing: Set<String> = [],
+        limitingTo selectedHost: AgentHost? = nil, takeover: DesiredManagedSkill? = nil, replacing: Set<String> = [],
         sharedLinks: [ManagedSkillRecord.ConfirmedSharedLink] = []
     ) throws -> ReconciliationReport {
         var conflicts: [HostProjectionConflict] = []
         var counts: [AgentHost: Int] = [:]
         let ordered = desired.sorted { $0.directorySlug < $1.directorySlug }
-        for (host, root) in roots.sorted(by: { $0.key < $1.key }) {
+        for (host, root) in roots.sorted(by: { $0.key < $1.key }) where selectedHost == nil || selectedHost == host {
             let hostSkills = ordered.filter { $0.levelsByHost[host] != nil }
             let index = root.appendingPathComponent(Self.indexName)
             do {
@@ -113,6 +113,10 @@ struct ProjectionDisk {
                 if affected.isEmpty { throw error }
                 conflicts.append(contentsOf: affected.map { conflict($0, host, index, error) })
             }
+        }
+
+        if selectedHost != nil {
+            return ReconciliationReport(writeOperationsCount: writes, indexedCountByHost: counts, conflicts: conflicts)
         }
 
         for skill in ordered where !conflicts.contains(where: { $0.skillIdentity == skill.identity }) {

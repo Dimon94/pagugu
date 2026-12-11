@@ -95,10 +95,20 @@ protocol ProjectionReconciling: Sendable {
     func reconcile(
         desiredSkills: [DesiredManagedSkill],
         indexModes: [AgentHost: SkillIndexMode],
-        homeDirectory: URL
+        homeDirectory: URL, limitingTo host: AgentHost?
     ) throws -> ReconciliationReport
 
     func inspectIndex(for host: AgentHost, requested: SkillIndexMode, homeDirectory: URL) throws -> SkillIndexHealth
+}
+
+extension ProjectionReconciling {
+    func reconcile(
+        desiredSkills: [DesiredManagedSkill],
+        indexModes: [AgentHost: SkillIndexMode],
+        homeDirectory: URL
+    ) throws -> ReconciliationReport {
+        try reconcile(desiredSkills: desiredSkills, indexModes: indexModes, homeDirectory: homeDirectory, limitingTo: nil)
+    }
 }
 
 struct FileSystemProjectionReconciler: ProjectionReconciling {
@@ -173,10 +183,11 @@ struct FileSystemProjectionReconciler: ProjectionReconciling {
     }
 
     func reconcile(
-        desiredSkills: [DesiredManagedSkill], indexModes: [AgentHost: SkillIndexMode], homeDirectory: URL
+        desiredSkills: [DesiredManagedSkill], indexModes: [AgentHost: SkillIndexMode],
+        homeDirectory: URL, limitingTo host: AgentHost?
     ) throws -> ReconciliationReport {
         var disk = ProjectionDisk(home: homeDirectory, checkoutPaths: desiredSkills.map(\.upstreamCheckoutCanonicalPath))
-        return try disk.reconcile(desiredSkills, indexModes: indexModes, bundle: bundle)
+        return try disk.reconcile(desiredSkills, indexModes: indexModes, bundle: bundle, limitingTo: host)
     }
 
     func inspectIndex(for host: AgentHost, requested: SkillIndexMode, homeDirectory: URL) throws -> SkillIndexHealth {

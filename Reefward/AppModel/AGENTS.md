@@ -1,10 +1,11 @@
 # AppModel 模块合同（L2）
 
-`AppModel` 是 @MainActor composition root。它编排 Registry、Discovery、Identity、ManagedProjection、LegacyResidue、Git 和 Runs，发布 Skill Read Model。Registry 持有接管记录与可见性主张。HostProfile 持有宿主写入资格。ManagedProjection 持有投影写入与所有权裁决。
+`AppModel` 是 @MainActor composition root。它编排 Registry、Discovery、Identity、ManagedProjection、LegacyResidue、Git 和 Runs，发布 Skill Read Model。Registry 持有接管记录、可见性主张与索引偏好。HostProfile 持有宿主写入资格。ManagedProjection 持有投影写入与所有权裁决。
 
 ## `AppModel.swift` 文件合同（L3）
 
 - `start()` 和 `rescan()` 只读检查旧残留，并且只对 Registry 已接管的 Skill 调和同步。按目标路径报告逐宿主冲突，公开本次调和写操作数。Registry 受限时阻断业务。
+- `refreshIndexHealth()` 只读检查每个宿主。`setIndexMode(_:for:)` 先保存选择，`repairIndex(for:)` 沿用所选模式；两者经同一调和入口执行并读回。所有调和及接管传完整期望态与逐宿主偏好。
 - 调和前读取 Registry 锚定检出的实时 Git 事实，将规范化来源键交给 ManagedProjection。发布发现复用同一份本地 Git 事实。
 - `requestTakeover(for:initialLevel:)` 接收当前可接管的 Skill Identity。预览披露档位、专属目标和已归因个人软链接的影响。取消清空预览。确认消费当前预览，先保存 Registry v3 记录和档位，再执行接管并刷新发现。持久化失败通过 `projectionError` 呈现，逐宿主冲突通过 `projectionConflicts` 呈现。
 - 首次确认随接管记录保存预览中已核实的共享旧链接。重扫和重启复用这次确认，待冲突消除后完成替换。
@@ -15,6 +16,7 @@
 
 ## `SkillReadModel.swift` 文件合同（L3）
 
+- `indexHealthByHost` 提供各宿主的所选模式、磁盘事实、未知或零值，以及锁定原因。
 - 目录、来源映射、逐检出卡片和同名诊断来自发现与 Git 事实。受管状态、逐宿主档位和冲突来自 Registry 与调和报告。全部宿主停用时，Registry 锚点继续保活精确上游 Skill。上游缺失或来源变化时保留受管条目与恢复入口，并锁定改档和上游阅读。
 - 阅读器以当前 `SkillDirectoryNode` 调用 `AppModel.skillFiles(for:)` 和 `readSkillFile(named:for:)`。列出 Skill 根内的 `SKILL.md` 和直接相邻的常规文本文件，返回文件名和本地路径。读取受管 Skill 时使用 Registry 锚定的上游。内容按需读取 UTF-8。缺失、非文本或无法读取时返回空列表或 `nil`。
 

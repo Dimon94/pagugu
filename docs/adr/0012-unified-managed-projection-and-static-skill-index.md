@@ -1,8 +1,8 @@
-# 统一受管投影与静态技能索引
+# 统一受管投影与逐宿主技能索引
 
 Status: accepted
 
-Related: [Epic #70](https://github.com/Dimon94/reefward/issues/70)、[Spec #71](https://github.com/Dimon94/reefward/issues/71)、[双视图实证 #68](https://github.com/Dimon94/reefward/issues/68)、[旧写通道退出 #69](https://github.com/Dimon94/reefward/issues/69)、repo://docs/adr/0008-app-registry-persistence-contract.md
+Related: [Epic #70](https://github.com/Dimon94/reefward/issues/70)、[Spec #79](https://github.com/Dimon94/reefward/issues/79)、[Spec #71](https://github.com/Dimon94/reefward/issues/71)、[双视图实证 #68](https://github.com/Dimon94/reefward/issues/68)、[旧写通道退出 #69](https://github.com/Dimon94/reefward/issues/69)、repo://docs/adr/0008-app-registry-persistence-contract.md
 
 ## Context
 
@@ -18,7 +18,7 @@ Host Profile 持有受管写入资格和唯一目标根。Claude Code 写 `~/.cl
 
 ### 2. 路线 B 统一四档
 
-| 档位 | 宿主投影 | 静态技能索引 |
+| 档位 | 宿主投影 | 技能索引 |
 | --- | --- | --- |
 | 常驻自动 `direct` | 薄 `SKILL.md` 与兄弟资源软链接，允许隐式发现与原生显式调用 | 排除 |
 | 按需搜索 `indexed`（默认） | 原生显式调用，使用双原语屏蔽隐式曝光 | 收录 |
@@ -27,11 +27,15 @@ Host Profile 持有受管写入资格和唯一目标根。Claude Code 写 `~/.cl
 
 双原语分别写入生成的 `SKILL.md` frontmatter `disable-model-invocation: true` 和逐 Skill 的 `agents/openai.yaml` 中 `policy.allow_implicit_invocation: false`。上游兄弟资源通过软链接访问。
 
-每个有「按需搜索」条目的已验证宿主生成 `reefward-skill-index`。元 Skill 的名称与描述为编译期常数。UTF-8 `catalog.tsv` 按目录名升序写入 `name`、`description`、`skill_md_path` 三列，将字段中的制表符和换行净化为单行。最后一个索引条目移除时，调和同步移除有 Reefward 所有权标记的索引。查询读取静态文件，所需常驻进程数为零。
+每个有「按需搜索」条目的已验证宿主生成 `reefward-skill-index`。元 Skill 的名称与描述为编译期常数。UTF-8 `catalog.tsv` 按目录名升序写入 `name`、`description`、`skill_md_path` 三列，将字段中的制表符和换行净化为单行。最后一个索引条目移除时，调和同步移除有 Reefward 所有权标记的索引。静态表是默认入口。显式启用 CLI Top-5 后，同一批条目生成 `index.json`。元技能指引 Agent 在本目录运行 `./search 关键词`。链接指向 App 内置的一次性只读 helper，最多返回五条路径。两种模式均无常驻进程。
 
 ### 3. 接管记录与调和同步
 
 Registry v3 持有显式接管记录与逐 Skill、逐宿主的可见性主张。接管记录保留来源键、仓内相对路径、上游检出 canonical 路径和投影目录名。全部宿主停用时仍保留接管关系。
+
+Registry v3 的 `indexModes` 对象以已验证宿主为键，值为 `catalog` 或 `cliTop5`。旧文档缺字段或宿主缺项时使用静态表。确认切换先保存选择，再调和并检查实际产物。重启、条数降至零及其他 Registry 操作均保留选择。非法宿主或模式进入受限恢复。
+
+主窗口「技能索引」只读检查当前磁盘的归属、数据、入口及 CLI 链接与可执行性。静态收录超过 50 条才建议切换。L1 按名称、换行和描述估算，L2 按入口正文与静态表或最长五条 CLI 返回行估算，均按字符数除以四向上取整。缺少事实时显示未知，末项移除后显示零。修复与回退只调和所选宿主的专属根，保留其他专属根和共享旧链接。操作后重新检查，失败保留所选模式和实际原因。
 
 `.reefward-managed.json` 标识投影或索引的归属。调和同步只更新属于该宿主与该身份的受管产物。无标记或异源目标保持原状并报告冲突。上游缺失时保留现有投影。相同的文件字节、链接目标和目录成员对应零写操作。安全更新成功后调和同步下游产物。
 
@@ -52,4 +56,4 @@ Antigravity 的个人根为 `~/.gemini/config/skills` 与 `~/.agents/skills`，�
 
 ## Consequences
 
-已验证宿主共用四档语义与静态索引，接管记录支持重建下游投影。Reefward 负责目标路径的所有权与调和结果。当前交付状态见 repo://docs/architecture/current-system-map.md。
+已验证宿主共用四档语义与逐宿主索引，接管记录支持重建下游投影。Reefward 负责目标路径的所有权与调和结果。当前交付状态见 repo://docs/architecture/current-system-map.md。

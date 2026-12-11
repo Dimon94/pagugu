@@ -6,7 +6,7 @@
 
 ## 索引
 
-- [ADR-0012 统一受管投影与静态技能索引](0012-unified-managed-projection-and-static-skill-index.md)
+- [ADR-0012 统一受管投影与逐宿主技能索引](0012-unified-managed-projection-and-static-skill-index.md)
 
 ## 命名
 

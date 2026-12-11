@@ -1,9 +1,6 @@
 import Foundation
 
-enum SkillIndexMode: String, CaseIterable, Codable, Sendable {
-    case catalog
-    case cliTop5
-
+extension SkillIndexMode {
     var dataFileName: String {
         switch self {
         case .catalog: "catalog.tsv"
@@ -22,6 +19,7 @@ enum SkillIndexIssue: LocalizedError, Equatable, Sendable {
     case searchLinkMissing
     case searchLinkMismatch
     case modeMismatch
+    case inspectionFailed(String)
 
     var errorDescription: String? {
         switch self {
@@ -33,12 +31,14 @@ enum SkillIndexIssue: LocalizedError, Equatable, Sendable {
         case .helperNotExecutable: "Reefward.app 的内置检索程序不可执行。"
         case .searchLinkMissing: "技能索引缺少 search 链接。"
         case .searchLinkMismatch: "技能索引的 search 未指向当前 Reefward.app 的检索程序。"
+        case .inspectionFailed(let reason): "无法读取技能索引。\(reason)"
         case .modeMismatch: "磁盘上的技能索引仍使用另一种模式。"
         }
     }
 
     var recoverySuggestion: String {
         switch self {
+        case .inspectionFailed: "检查宿主索引目录的读取权限后重试。"
         case .unmanagedTarget, .foreignTarget: "处理技能索引路径的冲突后重试同步。"
         case .helperMissing, .helperNotExecutable: "恢复完整的 Reefward.app 后修复索引，或切回静态索引。"
         case .invalidData(.cliTop5), .searchLinkMissing, .searchLinkMismatch: "修复此宿主的技能索引，或切回静态索引。"

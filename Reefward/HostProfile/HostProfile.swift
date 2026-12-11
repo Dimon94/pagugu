@@ -2,7 +2,7 @@ import Foundation
 
 
 /// 首批支持的 Agent Host。
-enum AgentHost: String, CaseIterable, Codable, Hashable, Sendable, Comparable {
+enum AgentHost: String, CaseIterable, Codable, CodingKeyRepresentable, Hashable, Sendable, Comparable {
     case claude = "claude"
     case codex = "codex"
     case pi = "pi"
@@ -20,6 +20,11 @@ enum AgentHost: String, CaseIterable, Codable, Hashable, Sendable, Comparable {
     static func < (lhs: AgentHost, rhs: AgentHost) -> Bool {
         lhs.rawValue < rhs.rawValue
     }
+}
+
+enum SkillIndexMode: String, CaseIterable, Codable, Sendable {
+    case catalog
+    case cliTop5
 }
 
 /// 调用面（Invocation Surface）的四个离散档位。

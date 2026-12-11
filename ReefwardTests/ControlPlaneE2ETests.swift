@@ -270,8 +270,21 @@ final class ControlPlaneE2ETests: XCTestCase {
         await model.start()
         let identity = try XCTUnwrap(model.readModel.sources.first?.skills.first?.id)
         let node = SkillDirectoryNode.skill(identity)
+        await model.setIndexMode(.cliTop5, for: .codex)
         model.requestTakeover(for: identity)
         await model.confirmTakeover()
+        XCTAssertEqual(model.readModel.indexHealthByHost[.codex]?.state, .ready)
+        let removed = await model.setExposureLevel(.manualOnly, for: identity, host: .codex)
+        XCTAssertTrue(removed)
+        XCTAssertEqual(model.readModel.indexHealthByHost[.codex]?.state, .notGenerated)
+        XCTAssertEqual(model.readModel.indexHealthByHost[.codex]?.indexedCount, 0)
+        let restored = await model.setExposureLevel(.indexed, for: identity, host: .codex)
+        XCTAssertTrue(restored)
+        let otherCatalog = fixture.index(.claude, "catalog.tsv")
+        try fixture.write("待修复", at: otherCatalog)
+        await model.repairIndex(for: .codex)
+        XCTAssertEqual(try fixture.text(otherCatalog), "待修复")
+        XCTAssertEqual(model.readModel.indexHealthByHost[.claude]?.state, .unavailable(.invalidData(.catalog)))
         let manual = await model.setExposureLevel(.manualOnly, for: identity, host: .pi)
         XCTAssertTrue(manual)
         XCTAssertEqual(model.skillFiles(for: node).map(\.name), ["SKILL.md"])
@@ -302,6 +315,20 @@ final class ControlPlaneE2ETests: XCTestCase {
             XCTAssertTrue(try fixture.text(projection.appendingPathComponent("SKILL.md")).contains("New body"))
             XCTAssertEqual(try fixture.linkTarget(projection.appendingPathComponent("guide.txt")),
                            upstream.appendingPathComponent("guide.txt").path)
+            if host == .codex {
+                let search = Process()
+                let stdout = Pipe()
+                search.executableURL = fixture.index(host, "search")
+                search.currentDirectoryURL = fixture.index(host, "index.json").deletingLastPathComponent()
+                search.arguments = ["New description"]
+                search.standardOutput = stdout
+                try search.run()
+                search.waitUntilExit()
+                XCTAssertEqual(search.terminationStatus, 0)
+                XCTAssertEqual(String(decoding: stdout.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self),
+                               projection.appendingPathComponent("SKILL.md").path + "\n")
+                continue
+            }
             if host != .pi {
                 let exactCatalog = "name\tdescription\tskill_md_path\nalpha\tNew description\t\(projection.path)/SKILL.md\n"
                 XCTAssertEqual(try fixture.text(fixture.index(host, "catalog.tsv")), exactCatalog)
@@ -468,6 +495,9 @@ final class ControlPlaneE2ETests: XCTestCase {
         try fixture.link(upstream, at: shared)
 
         await model.start()
+        await model.setIndexMode(.cliTop5, for: .codex)
+        XCTAssertEqual(model.readModel.indexHealthByHost[.codex]?.requestedMode, .catalog)
+        XCTAssertTrue(model.indexActionErrors[.codex]?.contains("Registry 写入失败") == true)
         model.requestTakeover(for: fixture.localIdentity("alpha"))
         XCTAssertNotNil(model.pendingTakeoverPreview)
         await model.confirmTakeover()
