@@ -277,6 +277,9 @@ private struct ManagedRow: View {
     @State private var selectedHost: AgentHost?
 
     private var canChange: Bool { skill.isUpstreamAvailable && model.activeRun == nil }
+    private var sourceConflict: HostProjectionConflict? {
+        skill.conflicts.first { $0.reason == .upstreamSourceMismatch }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: DesignTokens.Space.block) {
@@ -308,10 +311,11 @@ private struct ManagedRow: View {
                 .font(DesignTokens.Fonts.caption).controlSize(.small)
             }
             if !skill.isUpstreamAvailable {
-                Text("上游目录未找到 · 保留现有投影").foregroundStyle(DesignTokens.Status.warning)
+                Text(sourceConflict?.recoverySuggestion ?? "上游目录未找到 · 保留现有投影")
+                    .foregroundStyle(DesignTokens.Status.warning)
                 Text(skill.upstreamSkillCanonicalPath).font(DesignTokens.Fonts.evidence).textSelection(.enabled)
             }
-            ForEach(skill.conflicts.filter { $0.reason != .upstreamMissing }, id: \.targetPath) { conflict in
+            ForEach(skill.conflicts.filter { $0.reason != .upstreamMissing && $0.reason != .upstreamSourceMismatch }, id: \.targetPath) { conflict in
                 Text("\(conflict.host.displayName) · \(conflict.targetPath)\n\(conflict.recoverySuggestion)")
                     .font(DesignTokens.Fonts.caption).foregroundStyle(DesignTokens.Status.warning).textSelection(.enabled)
             }
@@ -351,7 +355,9 @@ private struct ManagedRow: View {
     private func hostChip(_ host: AgentHost) -> some View {
         let locked = skill.verificationStatus(for: host)?.isWritable == false
         let level = skill.levelsByHost[host]
-        let conflict = skill.conflicts.contains { $0.host == host && $0.reason != .upstreamMissing }
+        let conflict = skill.conflicts.contains {
+            $0.host == host && $0.reason != .upstreamMissing && $0.reason != .upstreamSourceMismatch
+        }
         let status = locked ? "运行时未证实 — 已锁定只读" : conflict ? "目录冲突" : level?.displayName ?? "未知"
         return Button {
             selectedHost = selectedHost == host ? nil : host

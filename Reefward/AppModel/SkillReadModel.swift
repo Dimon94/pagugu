@@ -305,19 +305,26 @@ struct SkillFileReadModel: Identifiable, Equatable, Sendable {
 }
 
 extension DesiredManagedSkill {
-    static func fromRegistry(records: [ManagedSkillRecord], claims: [VisibilityClaim]) -> [Self] {
+    static func fromRegistry(
+        records: [ManagedSkillRecord], claims: [VisibilityClaim], gitFactsByCheckoutPath: [String: CheckoutGitFacts]
+    ) -> [Self] {
         let claimsBySource = Dictionary(grouping: claims, by: \.skillSourceKey)
         return records.compactMap { record in
             guard let sourceKey = SkillSourceKey(registryValue: record.skillSourceKey) else { return nil }
             let claims = claimsBySource[record.skillSourceKey, default: []]
                 .filter { $0.repositoryRelativePath == record.repositoryRelativePath }
+            let facts = gitFactsByCheckoutPath[record.upstreamCheckoutCanonicalPath]
             return Self(
                 identity: SkillIdentity(sourceKey: sourceKey, repositoryRelativePath: record.repositoryRelativePath),
                 upstreamCheckoutCanonicalPath: record.upstreamCheckoutCanonicalPath,
                 upstreamSkillCanonicalPath: (record.upstreamCheckoutCanonicalPath as NSString)
                     .appendingPathComponent(record.repositoryRelativePath),
                 directorySlug: record.directorySlug,
-                levelsByHost: Dictionary(uniqueKeysWithValues: claims.map { ($0.host, $0.exposureLevel) })
+                levelsByHost: Dictionary(uniqueKeysWithValues: claims.map { ($0.host, $0.exposureLevel) }),
+                actualSourceKey: facts.flatMap {
+                    $0.inspectionFailure == nil ? SkillSourceKey(checkoutPath: $0.checkoutPath, facts: $0) : nil
+                },
+                confirmedSharedLinks: record.confirmedSharedLinks ?? []
             )
         }
     }

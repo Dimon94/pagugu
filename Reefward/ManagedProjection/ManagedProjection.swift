@@ -4,7 +4,9 @@ import Foundation
 struct TakeoverReplacedInstallation: Equatable, Sendable {
     let asFoundPath: String
     let affectedHosts: Set<AgentHost>
-    let isSharedAgentsRoot: Bool
+    let confirmedSharedLink: ManagedSkillRecord.ConfirmedSharedLink?
+
+    var isSharedAgentsRoot: Bool { confirmedSharedLink != nil }
 }
 
 struct TakeoverPreview: Equatable, Sendable {
@@ -19,6 +21,10 @@ struct TakeoverPreview: Equatable, Sendable {
     var touchesSharedAgentsRoot: Bool {
         replacedPersonalInstallations.contains(where: \.isSharedAgentsRoot)
     }
+
+    var confirmedSharedLinks: [ManagedSkillRecord.ConfirmedSharedLink] {
+        replacedPersonalInstallations.compactMap(\.confirmedSharedLink)
+    }
 }
 
 struct DesiredManagedSkill: Equatable, Sendable {
@@ -27,6 +33,8 @@ struct DesiredManagedSkill: Equatable, Sendable {
     let upstreamSkillCanonicalPath: String
     let directorySlug: String
     let levelsByHost: [AgentHost: ExposureLevel]
+    let actualSourceKey: SkillSourceKey?
+    let confirmedSharedLinks: [ManagedSkillRecord.ConfirmedSharedLink]
 }
 
 struct HostProjectionConflict: Equatable, Sendable {
@@ -34,6 +42,7 @@ struct HostProjectionConflict: Equatable, Sendable {
         case unmanagedTargetExists
         case foreignManagedIdentity
         case upstreamMissing
+        case upstreamSourceMismatch
         case invalidSlug
         case ioFailure(String)
     }
@@ -51,6 +60,8 @@ struct HostProjectionConflict: Equatable, Sendable {
             return "目标路径属于其他受管技能。请处理同名冲突后重试同步。"
         case .upstreamMissing:
             return "上游目录未找到。请恢复该目录后重试同步。"
+        case .upstreamSourceMismatch:
+            return "上游来源与接管记录不一致或无法确认。请恢复原来源后重试同步。"
         case .invalidSlug:
             return "投影目录名无效。请使用有效目录名后重试同步。"
         case .ioFailure(let detail):
@@ -112,9 +123,13 @@ struct FileSystemProjectionReconciler: ProjectionReconciling {
         let installations = try Set(entry.installations.filter {
             $0.scope == .personal && $0.projectionType == .symlink
         }.map(\.asFoundPath)).sorted().compactMap { path -> TakeoverReplacedInstallation? in
-            guard let hosts = disk.personalHosts(for: path),
-                  try disk.pointsToUpstream(path, upstream: entry.canonicalPath) else { return nil }
-            return TakeoverReplacedInstallation(asFoundPath: path, affectedHosts: hosts, isSharedAgentsRoot: hosts.count > 1)
+            guard let hosts = disk.personalHosts(for: path) else { return nil }
+            if hosts.count > 1 {
+                guard let link = try disk.sharedLink(at: path, pointingTo: entry.canonicalPath) else { return nil }
+                return TakeoverReplacedInstallation(asFoundPath: path, affectedHosts: hosts, confirmedSharedLink: link)
+            }
+            guard try disk.pointsToUpstream(path, upstream: entry.canonicalPath) else { return nil }
+            return TakeoverReplacedInstallation(asFoundPath: path, affectedHosts: hosts, confirmedSharedLink: nil)
         }
         return TakeoverPreview(
             skillIdentity: entry.id, displayName: entry.displayName,
@@ -137,8 +152,8 @@ struct FileSystemProjectionReconciler: ProjectionReconciling {
               disk.roots.keys.allSatisfy({ skill.levelsByHost[$0] == preview.targetLevelsByHost[$0] }) else {
             throw TakeoverError.changedConfirmation
         }
-        let replacements = Set(preview.replacedPersonalInstallations.map(\.asFoundPath))
-        return try disk.reconcile(desiredSkills, takeover: skill, replacing: replacements)
+        let replacements = Set(preview.replacedPersonalInstallations.filter { !$0.isSharedAgentsRoot }.map(\.asFoundPath))
+        return try disk.reconcile(desiredSkills, takeover: skill, replacing: replacements, sharedLinks: preview.confirmedSharedLinks)
     }
 
     func reconcile(desiredSkills: [DesiredManagedSkill], homeDirectory: URL) throws -> ReconciliationReport {
@@ -204,8 +219,20 @@ private struct ProjectionDisk {
         try itemType(URL(fileURLWithPath: path)) == .typeSymbolicLink && Discovery.resolveCanonical(path) == upstream
     }
 
+    func sharedLink(at path: String, pointingTo upstream: String) throws -> ManagedSkillRecord.ConfirmedSharedLink? {
+        var metadata = stat()
+        guard lstat(path, &metadata) == 0 else {
+            if errno == ENOENT { return nil }
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+        }
+        guard metadata.st_mode & S_IFMT == S_IFLNK, Discovery.resolveCanonical(path) == upstream else { return nil }
+        return .init(path: path, device: metadata.st_dev, inode: metadata.st_ino,
+                     creationSeconds: metadata.st_birthtimespec.tv_sec, creationNanoseconds: metadata.st_birthtimespec.tv_nsec)
+    }
+
     mutating func reconcile(
-        _ desired: [DesiredManagedSkill], takeover: DesiredManagedSkill? = nil, replacing: Set<String> = []
+        _ desired: [DesiredManagedSkill], takeover: DesiredManagedSkill? = nil, replacing: Set<String> = [],
+        sharedLinks: [ManagedSkillRecord.ConfirmedSharedLink] = []
     ) throws -> ReconciliationReport {
         var conflicts: [HostProjectionConflict] = []
         var counts: [AgentHost: Int] = [:]
@@ -221,6 +248,7 @@ private struct ProjectionDisk {
                 continue
             }
             var indexed: [(DesiredManagedSkill, String)] = []
+            var preserveIndexed: [DesiredManagedSkill] = []
             for skill in hostSkills {
                 let target = root.appendingPathComponent(skill.directorySlug)
                 let mayReplace = takeover == skill && replacing.contains(target.path)
@@ -230,11 +258,11 @@ private struct ProjectionDisk {
                     }
                 } catch {
                     conflicts.append(conflict(skill, host, target, error))
+                    if (error as? Blocked)?.reason == .upstreamSourceMismatch { preserveIndexed.append(skill) }
                 }
             }
             do {
-                try syncIndex(host: host, target: index, rows: indexed.map(\.1))
-                counts[host] = indexed.count
+                counts[host] = try syncIndex(host: host, target: index, indexed: indexed, preserving: preserveIndexed)
             } catch {
                 counts[host] = 0
                 let affected = indexed.isEmpty ? Array(hostSkills.prefix(1)) : indexed.map(\.0)
@@ -243,6 +271,22 @@ private struct ProjectionDisk {
             }
         }
 
+        for skill in ordered where !conflicts.contains(where: { $0.skillIdentity == skill.identity }) {
+            for confirmation in skill == takeover ? sharedLinks : skill.confirmedSharedLinks {
+                guard let hosts = personalHosts(for: confirmation.path), hosts.count > 1,
+                      let host = hosts.intersection(roots.keys).sorted().first else { continue }
+                let link = URL(fileURLWithPath: confirmation.path)
+                do {
+                    try checkDirectoryPath(link.deletingLastPathComponent())
+                    try checkOutsideCheckouts(link)
+                    if try sharedLink(at: confirmation.path, pointingTo: skill.upstreamSkillCanonicalPath) == confirmation {
+                        try remove(link)
+                    }
+                } catch {
+                    conflicts.append(conflict(skill, host, link, error))
+                }
+            }
+        }
         if let takeover, !conflicts.contains(where: { $0.skillIdentity == takeover.identity }) {
             for path in replacing.sorted() {
                 guard let hosts = personalHosts(for: path),
@@ -266,6 +310,7 @@ private struct ProjectionDisk {
         guard Self.isValidSlug(skill.directorySlug) else { throw Blocked(reason: .invalidSlug) }
         guard upstreamCheckout(for: skill.identity, skill: skill.upstreamSkillCanonicalPath) == skill.upstreamCheckoutCanonicalPath
         else { throw Blocked(reason: .upstreamMissing) }
+        guard skill.actualSourceKey == skill.identity.sourceKey else { throw Blocked(reason: .upstreamSourceMismatch) }
         try checkOutsideCheckouts(target)
         let level = skill.levelsByHost[host]!
         let marker = Self.marker(host: host, skill: skill)
@@ -286,25 +331,51 @@ private struct ProjectionDisk {
             ? try resourceLinks(in: upstreamAgents, excluding: ["openai.yaml"]) : [:]
         if level != .direct { agents["openai.yaml"] = .file(Data(Self.implicitPolicy.utf8)) }
         if !agents.isEmpty { entries["agents"] = .directory(agents) }
-        entries["SKILL.md"] = .file(markdown.rendered(isolated: level != .direct))
+        entries["SKILL.md"] = .file(markdown.rendered(setting: "disable-model-invocation", to: level == .direct ? nil : "true"))
         entries[ManagedOwnershipMarker.fileName] = try markerFile(marker)
         try install(entries, at: target, owner: marker, replacingLinkTo: confirmedUpstream)
         guard level == .indexed else { return nil }
         return [markdown.name ?? skill.directorySlug, markdown.description, target.appendingPathComponent("SKILL.md").path]
-            .map { $0.components(separatedBy: CharacterSet.newlines.union(CharacterSet(charactersIn: "\t"))).joined(separator: " ") }
+            .map(Self.catalogField)
             .joined(separator: "\t") + "\n"
     }
 
-    private mutating func syncIndex(host: AgentHost, target: URL, rows: [String]) throws {
+    private static func catalogField(_ value: String) -> String {
+        value.components(separatedBy: CharacterSet.newlines.union(CharacterSet(charactersIn: "\t"))).joined(separator: " ")
+    }
+
+    private mutating func syncIndex(
+        host: AgentHost, target: URL, indexed: [(DesiredManagedSkill, String)], preserving blocked: [DesiredManagedSkill]
+    ) throws -> Int {
         let marker = Self.marker(host: host, skill: nil)
-        if rows.isEmpty, try readMarker(at: target) != marker { return }
+        let catalog = target.appendingPathComponent("catalog.tsv")
+        var rowsBySlug = Dictionary(uniqueKeysWithValues: indexed.map { ($0.0.directorySlug, $0.1) })
+        if !blocked.isEmpty, try readMarker(at: target) == marker, try itemType(catalog) == .typeRegular {
+            let root = target.deletingLastPathComponent()
+            let slugsByPath = Dictionary(blocked.map { skill in
+                (Self.catalogField(root.appendingPathComponent(skill.directorySlug).appendingPathComponent("SKILL.md").path),
+                 skill.directorySlug)
+            }, uniquingKeysWith: { first, _ in first })
+            let existing = try String(contentsOf: catalog, encoding: .utf8)
+            for row in existing.split(separator: "\n").dropFirst() {
+                guard let path = row.split(separator: "\t", omittingEmptySubsequences: false).last,
+                      let slug = slugsByPath[String(path)], rowsBySlug[slug] == nil else { continue }
+                rowsBySlug[slug] = String(row) + "\n"
+            }
+        }
+        if rowsBySlug.isEmpty, try readMarker(at: target) != marker { return 0 }
         try checkOutsideCheckouts(target)
-        if rows.isEmpty { return try remove(target) }
+        if rowsBySlug.isEmpty {
+            try remove(target)
+            return 0
+        }
+        let rows = rowsBySlug.keys.sorted().compactMap { rowsBySlug[$0] }.joined()
         try install([
             ManagedOwnershipMarker.fileName: try markerFile(marker),
             "SKILL.md": .file(Data(Self.indexSkill.utf8)),
-            "catalog.tsv": .file(Data(("name\tdescription\tskill_md_path\n" + rows.joined()).utf8))
+            "catalog.tsv": .file(Data(("name\tdescription\tskill_md_path\n" + rows).utf8))
         ], at: target, owner: marker)
+        return rowsBySlug.count
     }
 
     private static func marker(host: AgentHost, skill: DesiredManagedSkill?) -> ManagedOwnershipMarker {
@@ -433,59 +504,5 @@ private struct ProjectionDisk {
             skillIdentity: skill.identity, host: host, targetPath: path.path,
             reason: (error as? Blocked)?.reason ?? .ioFailure(error.localizedDescription)
         )
-    }
-}
-
-private struct SkillMarkdown {
-    let name: String?
-    let description: String
-    private let frontmatter: [String]
-    private let body: Substring
-    private let indent: String
-    init(at path: URL) throws {
-        let content = try String(contentsOf: path, encoding: .utf8)
-        let lines = content.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
-        let delimiter: (Substring) -> Bool = { $0.trimmingCharacters(in: .whitespaces) == "---" }
-        guard let first = lines.first, delimiter(first), let closing = lines.dropFirst().firstIndex(where: delimiter) else {
-            throw CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: path.path])
-        }
-        let header = lines[1..<closing].map(String.init)
-        let fields = header.enumerated().compactMap { offset, line in
-            line.wholeMatch(of: #/^( *)([a-zA-Z0-9_-]+|"[^"]+"|'[^']+') *: *(.*)$/#).map {
-                (offset: offset, indent: String($0.1), key: $0.2.trimmingCharacters(in: CharacterSet(charactersIn: "\"'")), value: String($0.3))
-            }
-        }
-        let indent = fields.map(\.indent).min() ?? ""
-        self.indent = indent
-        let rootFields = fields.filter { $0.indent == indent }
-        func scalar(_ key: String) -> String? {
-            guard let field = rootFields.first(where: { $0.key == key }) else { return nil }
-            let value = field.value.trimmingCharacters(in: .whitespaces)
-            if value.first == ">" || value.first == "|" {
-                return header[(field.offset + 1)...].prefix { $0.hasPrefix(indent + " ") }
-                    .map { $0.trimmingCharacters(in: .whitespaces) }.joined(separator: " ")
-            }
-            if value.first == "'", value.last == "'" {
-                return value.dropFirst().dropLast().replacingOccurrences(of: "''", with: "'")
-            }
-            if value.first == "\"", let quoted = try? JSONDecoder().decode(String.self, from: Data(value.utf8)) { return quoted }
-            return value.isEmpty ? nil : value.components(separatedBy: " #")[0]
-        }
-        name = scalar("name")
-        guard let description = scalar("description"), !description.isEmpty else {
-            throw CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: path.path])
-        }
-        self.description = description
-        var excluded = IndexSet()
-        for field in rootFields where field.key == "disable-model-invocation" {
-            let end = header[(field.offset + 1)...].prefix { $0.hasPrefix(indent + " ") }.endIndex
-            excluded.insert(integersIn: field.offset..<end)
-        }
-        frontmatter = header.enumerated().compactMap { excluded.contains($0.offset) ? nil : $0.element }
-        body = content[lines[closing].endIndex...]
-    }
-    func rendered(isolated: Bool) -> Data {
-        let header = frontmatter + (isolated ? [indent + "disable-model-invocation: true"] : [])
-        return Data(("---\n" + header.joined(separator: "\n") + "\n---" + body).utf8)
     }
 }

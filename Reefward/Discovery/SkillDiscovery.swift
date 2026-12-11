@@ -540,41 +540,68 @@ enum Discovery {
     /// 展示名优先取 frontmatter `name`；缺失或空白时回退 as-found 安装目录名。
     /// 其余不合格候选由扫描入口记为 Scan Issue，不进入 Skill 列表。
     private static func parseSkillMD(at path: String, asFoundPath: String) -> (name: String, description: String)? {
-        guard let content = try? String(contentsOfFile: path, encoding: .utf8) else {
-            return nil
-        }
-
-        let lines = content.components(separatedBy: .newlines)
-        guard lines.first?.trimmingCharacters(in: .whitespaces) == "---" else {
-            return nil // 无 frontmatter 开头
-        }
-
-        var name: String?
-        var description: String?
-        var hasClosingDelimiter = false
-
-        for line in lines.dropFirst() {
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            if trimmed == "---" {
-                hasClosingDelimiter = true
-                break
-            }
-
-            if trimmed.hasPrefix("name:") {
-                name = String(trimmed.dropFirst(5)).trimmingCharacters(in: .whitespaces)
-            } else if trimmed.hasPrefix("description:") {
-                description = String(trimmed.dropFirst(12)).trimmingCharacters(in: .whitespaces)
-            }
-        }
-
+        guard let markdown = try? SkillMarkdown(at: URL(fileURLWithPath: path)) else { return nil }
         let installationDirectoryName = (asFoundPath as NSString).lastPathComponent
-        let displayName = name.flatMap { $0.isEmpty ? nil : $0 } ?? installationDirectoryName
-        guard hasClosingDelimiter,
-              !displayName.isEmpty,
-              let description, !description.isEmpty else {
-            return nil
-        }
+        let displayName = markdown.name.flatMap { $0.isEmpty ? nil : $0 } ?? installationDirectoryName
+        guard !displayName.isEmpty else { return nil }
+        return (displayName, markdown.description)
+    }
+}
 
-        return (displayName, description)
+struct SkillMarkdown {
+    let name: String?
+    let description: String
+    private let frontmatter: [String]
+    private let rootFieldOffsets: [(key: String, offset: Int)]
+    private let body: Substring
+    private let indent: String
+    init(at path: URL) throws {
+        let content = try String(contentsOf: path, encoding: .utf8)
+        let lines = content.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+        let delimiter: (Substring) -> Bool = { $0.trimmingCharacters(in: .whitespaces) == "---" }
+        guard let first = lines.first, delimiter(first), let closing = lines.dropFirst().firstIndex(where: delimiter) else {
+            throw CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: path.path])
+        }
+        let header = lines[1..<closing].map(String.init)
+        let fields = header.enumerated().compactMap { offset, line in
+            line.wholeMatch(of: #/^( *)([a-zA-Z0-9_-]+|"[^"]+"|'[^']+') *: *(.*)$/#).map {
+                (offset: offset, indent: String($0.1), key: $0.2.trimmingCharacters(in: CharacterSet(charactersIn: "\"'")), value: String($0.3))
+            }
+        }
+        let indent = fields.map(\.indent).min() ?? ""
+        self.indent = indent
+        let rootFields = fields.filter { $0.indent == indent }
+        func scalar(_ key: String) -> String? {
+            guard let field = rootFields.first(where: { $0.key == key }) else { return nil }
+            let value = field.value.trimmingCharacters(in: .whitespaces)
+            if value.first == ">" || value.first == "|" {
+                return header[(field.offset + 1)...].prefix { $0.hasPrefix(indent + " ") }
+                    .map { $0.trimmingCharacters(in: .whitespaces) }.joined(separator: " ")
+            }
+            if value.first == "'", value.last == "'" {
+                return value.dropFirst().dropLast().replacingOccurrences(of: "''", with: "'")
+            }
+            if value.first == "\"", let quoted = try? JSONDecoder().decode(String.self, from: Data(value.utf8)) { return quoted }
+            return value.isEmpty ? nil : value.components(separatedBy: " #")[0]
+        }
+        name = scalar("name")
+        guard let description = scalar("description"), !description.isEmpty else {
+            throw CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: path.path])
+        }
+        self.description = description
+        frontmatter = header
+        rootFieldOffsets = rootFields.map { ($0.key, $0.offset) }
+        body = content[lines[closing].endIndex...]
+    }
+
+    func rendered(setting key: String, to value: String?) -> Data {
+        var excluded = IndexSet()
+        for field in rootFieldOffsets where field.key == key {
+            let end = frontmatter[(field.offset + 1)...].prefix { $0.hasPrefix(indent + " ") }.endIndex
+            excluded.insert(integersIn: field.offset..<end)
+        }
+        var header = frontmatter.enumerated().compactMap { excluded.contains($0.offset) ? nil : $0.element }
+        if let value { header.append(indent + key + ": " + value) }
+        return Data(("---\n" + header.joined(separator: "\n") + "\n---" + body).utf8)
     }
 }

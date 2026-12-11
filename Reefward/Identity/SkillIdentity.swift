@@ -55,6 +55,15 @@ enum SkillSourceKey: Hashable, Sendable {
         self = registryValue.hasPrefix("/") ? .localPath(registryValue) : .remoteURL(registryValue)
     }
 
+    init(checkoutPath: String, facts: CheckoutGitFacts?) {
+        if facts?.inspectionFailure == nil,
+           let remote = facts?.originRemoteURL.flatMap(Self.normalize(remoteURL:)) {
+            self = remote
+        } else {
+            self = .localPath(checkoutPath)
+        }
+    }
+
     var registryValue: String {
         switch self {
         case .remoteURL(let value), .localPath(let value): value

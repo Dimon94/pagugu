@@ -20,6 +20,8 @@ enum SkillDirectory {
             }
         }
         let recordsByIdentity = Dictionary(recordPairs, uniquingKeysWith: { first, _ in first })
+        let managedIdentitiesByCheckout = Dictionary(grouping: recordPairs, by: { $0.1.upstreamCheckoutCanonicalPath })
+            .mapValues { Set($0.map(\.0)) }
 
         for skill in result.skills {
             let scope: HostSkillScope = skill.origin == .personalSkillRoot ? .personal : .project
@@ -44,11 +46,15 @@ enum SkillDirectory {
 
         for (canonicalPath, value) in byCanonical {
             guard value.skill.managedMarker == nil, let root = value.skill.repositoryRootPath else { continue }
-            let key = sourceKey(checkoutPath: root, facts: gitFactsByCheckoutPath[root])
+            let key = SkillSourceKey(checkoutPath: root, facts: gitFactsByCheckoutPath[root])
             let relativePath = canonicalPath == root
                 ? ""
                 : String(canonicalPath.dropFirst(root.count + 1))
             let identity = SkillIdentity(sourceKey: key, repositoryRelativePath: relativePath)
+            if value.skill.origin == .managedUpstream,
+               let managedIdentities = managedIdentitiesByCheckout[root],
+               managedIdentities.contains(where: { $0.repositoryRelativePath == relativePath }),
+               !managedIdentities.contains(identity) { continue }
             let installations = value.installations.sorted { $0.asFoundPath < $1.asFoundPath }
             var source = sourcesByKey[key] ?? SourceAccumulator()
             source.checkoutsByPath[root] = SkillSourceCheckout(canonicalPath: root)
@@ -80,7 +86,7 @@ enum SkillDirectory {
         })
         let candidateRoots = result.candidateSourceRoots.union(result.skills.compactMap(\.repositoryRootPath))
         let discoveredSourceKeys = Set(candidateRoots.map {
-            sourceKey(checkoutPath: $0, facts: gitFactsByCheckoutPath[$0])
+            SkillSourceKey(checkoutPath: $0, facts: gitFactsByCheckoutPath[$0])
         })
         let discoveredSkillIdentities = Set(sourcesByKey.values.flatMap { $0.entriesByIdentity.keys })
         var projectionsByPath: [String: SourceMappingProjection] = [:]
@@ -110,7 +116,19 @@ enum SkillDirectory {
 
             let target: SkillIdentity?
             if let marker = value.skill.managedMarker {
-                target = managedTarget(for: marker, sourcesByKey: sourcesByKey)
+                let identity = managedIdentity(for: marker)
+                let checkout = marker.upstreamCheckoutCanonicalPath
+                if let identity, let checkout,
+                   sourcesByKey[identity.sourceKey]?.skillIdentitiesByCheckoutPath[checkout]?.contains(identity) == true {
+                    target = identity
+                } else if let identity, let record = recordsByIdentity[identity],
+                          record.upstreamCheckoutCanonicalPath == checkout,
+                          record.directorySlug == (value.skill.asFoundPath as NSString).lastPathComponent,
+                          installations.contains(where: { $0.scope == .personal && $0.hosts == [marker.host] }) {
+                    continue
+                } else {
+                    target = nil
+                }
             } else {
                 target = projection?.validity == .valid ? projection?.targetIdentity : nil
             }
@@ -192,17 +210,12 @@ enum SkillDirectory {
         )
     }
 
-    private static func managedTarget(
-        for marker: ManagedOwnershipMarker,
-        sourcesByKey: [SkillSourceKey: SourceAccumulator]
-    ) -> SkillIdentity? {
+    private static func managedIdentity(for marker: ManagedOwnershipMarker) -> SkillIdentity? {
         guard let keyValue = marker.skillSourceKey, let key = SkillSourceKey(registryValue: keyValue),
-              let relative = marker.repositoryRelativePath, let checkout = marker.upstreamCheckoutCanonicalPath else {
+              let relative = marker.repositoryRelativePath else {
             return nil
         }
-        let identity = SkillIdentity(sourceKey: key, repositoryRelativePath: relative)
-        return sourcesByKey[key]?.skillIdentitiesByCheckoutPath[checkout]?.contains(identity) == true
-            ? identity : nil
+        return SkillIdentity(sourceKey: key, repositoryRelativePath: relative)
     }
 
     private static func installation(
@@ -232,19 +245,6 @@ enum SkillDirectory {
             projectionType: installation.projectionType,
             sourceMapping: sourceMapping
         )
-    }
-
-    /// 有可用 origin 时升级为规范化 remote key；否则保持 checkout path key。
-    private static func sourceKey(
-        checkoutPath: String,
-        facts: CheckoutGitFacts?
-    ) -> SkillSourceKey {
-        guard facts?.inspectionFailure == nil,
-              let remoteURL = facts?.originRemoteURL,
-              let remoteKey = SkillSourceKey.normalize(remoteURL: remoteURL) else {
-            return .localPath(checkoutPath)
-        }
-        return remoteKey
     }
 
     /// L4 IN: `asFoundPath` 保留发现入口形式，`canonicalPath` 已完全解析；`repositoryRootPath` 表示工作树归因。
