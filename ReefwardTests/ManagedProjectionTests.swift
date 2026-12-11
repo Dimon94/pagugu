@@ -164,11 +164,13 @@ final class ManagedProjectionTests: XCTestCase {
         try fixture.write("用户的技能", at: occupied.appendingPathComponent("SKILL.md"))
         let original = try fixture.snapshot(occupied)
         let shared = fixture.home.appendingPathComponent(".agents/skills/guide")
+        let retargeted = fixture.home.appendingPathComponent(".agents/skills/retargeted")
         try fixture.link(fixture.upstream("guide"), at: shared)
+        try fixture.link(fixture.upstream("guide"), at: retargeted)
         let preview = try reconciler.previewTakeover(
-            entry: fixture.entry("guide", links: [shared]), existingClaims: [], homeDirectory: fixture.home
+            entry: fixture.entry("guide", links: [shared, retargeted]), existingClaims: [], homeDirectory: fixture.home
         )
-        let desired = fixture.desired("guide")
+        let desired = fixture.desired("guide", confirmedSharedLinks: preview.confirmedSharedLinks)
         let takeover = try reconciler.executeTakeover(preview: preview, desiredSkills: [desired], homeDirectory: fixture.home)
         let repeatReport = try reconciler.reconcile(desiredSkills: [desired], homeDirectory: fixture.home)
         let expected = HostProjectionConflict(
@@ -184,10 +186,14 @@ final class ManagedProjectionTests: XCTestCase {
         try assertIsolated(fixture, host: .claude)
         try assertIsolated(fixture, host: .pi)
 
+        try FileManager.default.removeItem(at: retargeted)
+        try fixture.link(fixture.upstream("guide/resources"), at: retargeted)
         try FileManager.default.removeItem(at: occupied)
         let recovery = try reconciler.reconcile(desiredSkills: [desired], homeDirectory: fixture.home)
         XCTAssertTrue(recovery.conflicts.isEmpty)
         try assertIsolated(fixture, host: .codex)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: shared.path))
+        XCTAssertEqual(try fixture.linkTarget(retargeted), fixture.upstream("guide/resources").path)
     }
 
     func testS6MissingUpstreamPreservesProjectionAndForeignIdentityBlocksDeletion() throws {
@@ -319,13 +325,16 @@ final class ManagedProjectionTests: XCTestCase {
             return home.appendingPathComponent(roots[host]!).appendingPathComponent(path)
         }
 
-        func desired(_ skill: String, slug: String? = nil, levels: [AgentHost: ExposureLevel] = [
-            .claude: .indexed, .codex: .indexed, .pi: .indexed
-        ]) -> DesiredManagedSkill {
+        func desired(
+            _ skill: String, slug: String? = nil,
+            levels: [AgentHost: ExposureLevel] = [.claude: .indexed, .codex: .indexed, .pi: .indexed],
+            confirmedSharedLinks: [ManagedSkillRecord.ConfirmedSharedLink] = []
+        ) -> DesiredManagedSkill {
             DesiredManagedSkill(
                 identity: SkillIdentity(sourceKey: .localPath(checkout.path), repositoryRelativePath: skill),
                 upstreamCheckoutCanonicalPath: checkout.path, upstreamSkillCanonicalPath: upstream(skill).path,
-                directorySlug: slug ?? skill, levelsByHost: levels
+                directorySlug: slug ?? skill, levelsByHost: levels,
+                actualSourceKey: .localPath(checkout.path), confirmedSharedLinks: confirmedSharedLinks
             )
         }
 

@@ -167,7 +167,13 @@ final class AppModel: ObservableObject {
     ) async {
         let managedRecords = await registry.managedSkills()
         let claims = await registry.visibilityClaims()
-        let desired = DesiredManagedSkill.fromRegistry(records: managedRecords, claims: claims)
+        var factsByCheckoutPath: [String: CheckoutGitFacts] = [:]
+        for path in Set(managedRecords.map(\.upstreamCheckoutCanonicalPath)).sorted() {
+            factsByCheckoutPath[path] = await gitInspector.inspectCheckout(at: path, scope: .localOnly)
+        }
+        let desired = DesiredManagedSkill.fromRegistry(
+            records: managedRecords, claims: claims, gitFactsByCheckoutPath: factsByCheckoutPath
+        )
         if let projectionRefresh {
             synchronizeProjections(desired, refresh: projectionRefresh)
         }
@@ -179,8 +185,7 @@ final class AppModel: ObservableObject {
         let checkoutPaths = scanResult.candidateSourceRoots
             .union(scanResult.skills.compactMap(\.repositoryRootPath))
             .sorted()
-        var factsByCheckoutPath: [String: CheckoutGitFacts] = [:]
-        for path in checkoutPaths {
+        for path in checkoutPaths where factsByCheckoutPath[path] == nil {
             // local-only 先读实时身份与 remote-tracking SHA；新鲜成功观察才解锁相对位置。
             factsByCheckoutPath[path] = await gitInspector.inspectCheckout(at: path, scope: .localOnly)
         }
@@ -285,7 +290,7 @@ final class AppModel: ObservableObject {
                     id: skill.identity,
                     upstreamSkillCanonicalPath: skill.upstreamSkillCanonicalPath,
                     displayName: entry?.displayName ?? skill.directorySlug,
-                    isUpstreamAvailable: entry != nil,
+                    isUpstreamAvailable: entry != nil && skill.actualSourceKey == skill.identity.sourceKey,
                     levelsByHost: skill.levelsByHost,
                     conflicts: projectionConflicts.filter { $0.skillIdentity == skill.identity }
                 )
@@ -348,7 +353,8 @@ final class AppModel: ObservableObject {
             skillSourceKey: identity.sourceKey.registryValue,
             repositoryRelativePath: identity.repositoryRelativePath,
             upstreamCheckoutCanonicalPath: preview.upstreamCheckoutCanonicalPath,
-            directorySlug: preview.directorySlug
+            directorySlug: preview.directorySlug,
+            confirmedSharedLinks: preview.confirmedSharedLinks.isEmpty ? nil : preview.confirmedSharedLinks
         )
         do {
             try await registry.upsertManagedSkill(

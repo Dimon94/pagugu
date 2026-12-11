@@ -8,7 +8,7 @@ final class ControlPlaneE2ETests: XCTestCase {
         let fixture = try makeFixture()
         let upstream = fixture.checkout.appendingPathComponent("alpha")
         let markdown = upstream.appendingPathComponent("SKILL.md")
-        try fixture.writeSkill("alpha", description: "共享安装示例", body: "# 使用说明\n\n- 打开 **参考文件**", at: markdown)
+        try fixture.write("---\nname: alpha\ndescription: >-\n  共享安装示例\n  描述续行\n---\n# 使用说明\n\n- 打开 **参考文件**\n", at: markdown)
         try fixture.write("参考文本", at: upstream.appendingPathComponent("guide.txt"))
         try fixture.commit("Add reader files", at: fixture.checkout)
         let shared = fixture.home.appendingPathComponent(".agents/skills/alpha")
@@ -74,6 +74,10 @@ final class ControlPlaneE2ETests: XCTestCase {
                           at: fixture.home.appendingPathComponent(".pi/agent/extensions/reefward-visibility/index.ts"))
         try fixture.write("{\"skillOverrides\": {}}", at: fixture.home.appendingPathComponent(".claude/settings.json"))
         await model.rescan()
+        model.searchQuery = "描述续行"
+        _ = try await element("阅读 alpha")
+        try attach("折叠描述搜索命中")
+        model.searchQuery = ""
         try await press("绑定来源…")
         _ = try await element("确认绑定")
         try await press("取消")
@@ -129,9 +133,17 @@ final class ControlPlaneE2ETests: XCTestCase {
         try FileManager.default.moveItem(at: fixture.checkout, to: fixture.directory.appendingPathComponent("moved"))
         try await press("重试同步")
         _ = try await element("上游目录未找到 · 保留现有投影")
+        _ = try await element("已接管 1 · 未接管 2")
+        XCTAssertNil(find("同名共存组 · 3"))
         XCTAssertTrue(fixture.exists(fixture.projection(.codex, "alpha")))
         try attach("上游缺失保留投影")
 
+        try FileManager.default.moveItem(at: fixture.directory.appendingPathComponent("moved"), to: fixture.checkout)
+        try fixture.git(["remote", "add", "origin", "https://example.invalid/foreign/skills.git"], at: fixture.checkout)
+        try await press("重试同步")
+        _ = try await element("上游来源与接管记录不一致或无法确认。请恢复原来源后重试同步。")
+        _ = try await element("已接管 1 · 未接管 2")
+        try attach("上游异源保留投影")
     }
 
     @MainActor
@@ -265,8 +277,8 @@ final class ControlPlaneE2ETests: XCTestCase {
         XCTAssertEqual(model.skillFiles(for: node).map(\.name), ["SKILL.md"])
 
         let updatedSkill = peer.appendingPathComponent("alpha")
-        try fixture.writeSkill("alpha", description: "New description", body: "New body",
-                               at: updatedSkill.appendingPathComponent("SKILL.md"))
+        try fixture.write("---\nname: alpha\ndescription: >-\n  New\n  description\n---\nNew body\n",
+                          at: updatedSkill.appendingPathComponent("SKILL.md"))
         try fixture.write("A new resource", at: updatedSkill.appendingPathComponent("guide.txt"))
         try fixture.write("Notes without a file extension", at: updatedSkill.appendingPathComponent("README"))
         try Data([0, 255]).write(to: updatedSkill.appendingPathComponent("blob.bin"))
@@ -337,7 +349,13 @@ final class ControlPlaneE2ETests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: copy), copyBytes)
         XCTAssertFalse(fixture.exists(fixture.projection(.pi, "alpha")))
 
+        let upstream = fixture.checkout.appendingPathComponent("alpha")
+        let shared = fixture.home.appendingPathComponent(".agents/skills/alpha")
+        let unconfirmed = fixture.home.appendingPathComponent(".agents/skills/added-later")
+        try fixture.link(upstream, at: shared)
+        await model.rescan()
         model.requestTakeover(for: alpha)
+        XCTAssertEqual(try XCTUnwrap(model.pendingTakeoverPreview).replacedPersonalInstallations.map(\.asFoundPath), [shared.path])
         await model.confirmTakeover()
         let conflict = try XCTUnwrap(model.readModel.managedSkill(for: alpha)?.conflicts.first)
         XCTAssertEqual(model.projectionConflicts, [conflict])
@@ -349,30 +367,94 @@ final class ControlPlaneE2ETests: XCTestCase {
         XCTAssertTrue(fixture.exists(fixture.projection(.claude, "alpha")))
         XCTAssertTrue(fixture.exists(fixture.projection(.pi, "alpha")))
         XCTAssertEqual(try Data(contentsOf: copy), copyBytes)
+        XCTAssertEqual(try fixture.linkTarget(shared), upstream.path)
 
+        try fixture.link(upstream, at: unconfirmed)
+        let modelAfterRestart = fixture.model()
+        await modelAfterRestart.start()
+        XCTAssertEqual(modelAfterRestart.projectionConflicts, [conflict])
+        XCTAssertEqual(try fixture.linkTarget(shared), upstream.path)
         try FileManager.default.moveItem(at: collision.deletingLastPathComponent(),
                                          to: fixture.directory.appendingPathComponent("user-owned"))
-        await model.rescan()
-        XCTAssertTrue(model.projectionConflicts.isEmpty)
-        try assertProjection(.indexed, host: .codex, identity: alpha, in: fixture, model: model)
+        await modelAfterRestart.rescan()
+        XCTAssertNil(modelAfterRestart.pendingTakeoverPreview)
+        XCTAssertFalse(fixture.exists(shared))
+        XCTAssertEqual(try fixture.linkTarget(unconfirmed), upstream.path)
+        let disabled = await modelAfterRestart.setExposureLevelForAllVerifiedHosts(.disabled, for: alpha)
+        XCTAssertTrue(disabled)
+        XCTAssertFalse(fixture.exists(shared))
+        try fixture.link(upstream, at: shared)
+        let enabled = await modelAfterRestart.setExposureLevelForAllVerifiedHosts(.indexed, for: alpha)
+        XCTAssertTrue(enabled)
+        XCTAssertEqual(try fixture.linkTarget(shared), upstream.path)
+        try FileManager.default.removeItem(at: shared)
+        XCTAssertTrue(modelAfterRestart.projectionConflicts.isEmpty)
+        try assertProjection(.indexed, host: .codex, identity: alpha, in: fixture, model: modelAfterRestart)
         let codexMarkdown = fixture.projection(.codex, "alpha").appendingPathComponent("SKILL.md")
         let projectionBytes = try Data(contentsOf: codexMarkdown)
         let movedCheckout = fixture.directory.appendingPathComponent("moved")
         try FileManager.default.moveItem(at: fixture.checkout, to: movedCheckout)
 
-        await model.rescan()
-        XCTAssertEqual(model.readModel.managedSkill(for: alpha)?.isUpstreamAvailable, false)
-        XCTAssertEqual(Set(model.projectionConflicts.map(\.host)), Set(Fixture.hosts))
-        XCTAssertTrue(model.projectionConflicts.allSatisfy { $0.reason == .upstreamMissing })
-        let blocked = await model.setExposureLevel(.disabled, for: alpha, host: .codex)
+        await modelAfterRestart.rescan()
+        XCTAssertEqual(modelAfterRestart.readModel.managedSkill(for: alpha)?.isUpstreamAvailable, false)
+        XCTAssertEqual(Set(modelAfterRestart.projectionConflicts.map(\.host)), Set(Fixture.hosts))
+        XCTAssertTrue(modelAfterRestart.projectionConflicts.allSatisfy { $0.reason == .upstreamMissing })
+        XCTAssertEqual(modelAfterRestart.readModel.unattributedInstallations.map(\.displayName), ["alpha"])
+        XCTAssertNil(modelAfterRestart.readModel.nameCollision(for: alpha))
+        let blocked = await modelAfterRestart.setExposureLevel(.disabled, for: alpha, host: .codex)
         XCTAssertFalse(blocked)
         XCTAssertEqual(try Data(contentsOf: codexMarkdown), projectionBytes)
 
         try FileManager.default.moveItem(at: movedCheckout, to: fixture.checkout)
+        await modelAfterRestart.rescan()
+        XCTAssertTrue(modelAfterRestart.projectionConflicts.isEmpty)
+        try assertProjection(.indexed, host: .codex, identity: alpha, in: fixture, model: modelAfterRestart)
+        XCTAssertEqual(try fixture.git(["status", "--porcelain"], at: fixture.checkout), "")
+    }
+
+    @MainActor
+    func testS6DifferentOriginPreservesManagedProjectionAndIndexUntilRestored() async throws {
+        let fixture = try makeFixture()
+        let remoteA = "https://example.invalid/a/skills.git"
+        let remoteB = "https://example.invalid/b/skills.git"
+        try fixture.git(["remote", "add", "origin", remoteA], at: fixture.checkout)
+        let markdown = fixture.checkout.appendingPathComponent("alpha/SKILL.md")
+        let shared = fixture.home.appendingPathComponent(".agents/skills/alpha")
+        try fixture.link(markdown.deletingLastPathComponent(), at: shared)
+        let model = fixture.model()
+        await model.start()
+        let alpha = SkillIdentity(sourceKey: try XCTUnwrap(SkillSourceKey.normalize(remoteURL: remoteA)),
+                                  repositoryRelativePath: "alpha")
+        model.requestTakeover(for: alpha)
+        await model.confirmTakeover()
+        let generated = Fixture.hosts.flatMap { host in
+            let projection = fixture.projection(host, "alpha")
+            return [projection.appendingPathComponent("SKILL.md"),
+                    projection.appendingPathComponent(".reefward-managed.json"), fixture.index(host, "catalog.tsv")]
+        }
+        let installed = try generated.map { try Data(contentsOf: $0) }
+        let original = try Data(contentsOf: markdown)
+
+        try fixture.git(["remote", "set-url", "origin", remoteB], at: fixture.checkout)
+        try fixture.writeSkill("alpha", description: "Foreign description", body: "Foreign body", at: markdown)
+        await model.rescan()
+
+        XCTAssertEqual(model.reconciliationWriteOperationsCount, 0)
+        XCTAssertEqual(try generated.map { try Data(contentsOf: $0) }, installed)
+        XCTAssertEqual(Set(model.projectionConflicts.map(\.host)), Set(Fixture.hosts))
+        XCTAssertTrue(model.projectionConflicts.allSatisfy { $0.reason == .upstreamSourceMismatch })
+        XCTAssertEqual(model.readModel.managedSkill(for: alpha)?.isUpstreamAvailable, false)
+        XCTAssertTrue(model.readModel.unattributedInstallations.isEmpty)
+        XCTAssertNil(model.readModel.nameCollision(for: alpha))
+        XCTAssertFalse(model.readModel.sources.contains { $0.id == SkillSourceKey.normalize(remoteURL: remoteB) })
+
+        try fixture.git(["remote", "set-url", "origin", remoteA], at: fixture.checkout)
+        try original.write(to: markdown)
         await model.rescan()
         XCTAssertTrue(model.projectionConflicts.isEmpty)
-        try assertProjection(.indexed, host: .codex, identity: alpha, in: fixture, model: model)
-        XCTAssertEqual(try fixture.git(["status", "--porcelain"], at: fixture.checkout), "")
+        XCTAssertEqual(model.readModel.managedSkill(for: alpha)?.isUpstreamAvailable, true)
+        XCTAssertEqual(model.reconciliationWriteOperationsCount, 0)
+        XCTAssertEqual(try generated.map { try Data(contentsOf: $0) }, installed)
     }
 
     @MainActor

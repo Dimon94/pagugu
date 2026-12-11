@@ -24,8 +24,9 @@ Status: 四宿主发现、同名诊断、安全更新与来源映射可运行。
       -> 缺文件为空 v3 / 合法 v1/v2 保留迁移前证据并迁移 / 正常 v3 继续 / 受限恢复全窗口阻断
       -> Registry 投影 Project Scan Root 可用性
       -> HostProfile 提供五个 Personal Skill Root、逐路径归因与受管写入资格
+      -> Git 先读取已接管检出事实 → 校验实际来源键 → 调和受管投影和索引
       -> Discovery 扫描 Personal + Project Scan Root
-      -> Git 逐候选检出 local-only inspection
+      -> Git 对其余候选检出执行 local-only inspection
       -> Identity 以 Git origin 规范化 Source Key，聚合 Skill、保留全部物理检出与 Personal/Project scope，并重验证来源映射
       -> Registry 读观察单槽；Eligibility 校验身份与新鲜度
       -> 新鲜成功观察触发 after-successful-check inspection 并按固定 precedence 裁决
@@ -43,7 +44,7 @@ Status: 四宿主发现、同名诊断、安全更新与来源映射可运行。
       -> 一次性事实不写 Observation、不跨刷新保留；刷新失败独立呈现且不回滚
       -> WindowGroup + MenuBarExtra
       -> ContentView 按来源聚合已接管技能，独立列出未接管技能
-      -> 行内接管预览 → 取消清空预览 / 确认后调和；逐宿主或统一切档 → 刷新可见状态
+      -> 行内接管预览 → 取消清空预览 / 确认后保存接管记录与共享旧链授权并调和 → 刷新可见状态
       -> 技能名称 → 居中只读文件阅读器；MenuBarView 打开主窗口
 
 ## 当前模块

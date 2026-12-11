@@ -208,7 +208,18 @@ final class DiscoveryPiRootsTests: XCTestCase {
             from: missingSkill, gitFactsByCheckoutPath: [checkoutPath: facts], managedRecords: [record]
         )
         XCTAssertTrue(missingContents.sources.isEmpty)
-        XCTAssertEqual(missingContents.unattributedInstallations.first?.installations.first?.projectionType, .managed)
+        XCTAssertTrue(missingContents.unattributedInstallations.isEmpty)
+
+        try writeMarker(ManagedOwnershipMarker(
+            schemaVersion: 1, kind: .skillProjection, host: .codex, skillSourceKey: "github.com/foreign/skills",
+            repositoryRelativePath: "skills/example", upstreamCheckoutCanonicalPath: checkoutPath
+        ), at: projection)
+        let foreign = SkillDirectory.contents(
+            from: Discovery.scanAll(personalRoots: [root.path], projectRoots: []),
+            gitFactsByCheckoutPath: [checkoutPath: facts], managedRecords: [record]
+        )
+        XCTAssertTrue(foreign.sources.isEmpty)
+        XCTAssertEqual(foreign.unattributedInstallations.first?.installations.first?.projectionType, .managed)
 
         try fileManager.removeItem(at: projection.appendingPathComponent("SKILL.md"))
         let incomplete = Discovery.scanAll(personalRoots: [root.path], projectRoots: [])

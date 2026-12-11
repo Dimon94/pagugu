@@ -159,17 +159,38 @@ struct SourceMappingRecord: Codable, Equatable, Sendable {
 }
 
 struct ManagedSkillRecord: Codable, Equatable, Hashable, Sendable {
+    struct ConfirmedSharedLink: Codable, Equatable, Hashable, Sendable {
+        let path: String
+        let device: Int32
+        let inode: UInt64
+        let creationSeconds: Int
+        let creationNanoseconds: Int
+    }
+
     let skillSourceKey: String
     let repositoryRelativePath: String
     let upstreamCheckoutCanonicalPath: String
     let directorySlug: String
+    let confirmedSharedLinks: [ConfirmedSharedLink]?
+
+    init(
+        skillSourceKey: String, repositoryRelativePath: String, upstreamCheckoutCanonicalPath: String,
+        directorySlug: String, confirmedSharedLinks: [ConfirmedSharedLink]? = nil
+    ) {
+        self.skillSourceKey = skillSourceKey
+        self.repositoryRelativePath = repositoryRelativePath
+        self.upstreamCheckoutCanonicalPath = upstreamCheckoutCanonicalPath
+        self.directorySlug = directorySlug
+        self.confirmedSharedLinks = confirmedSharedLinks
+    }
 
     fileprivate var isValid: Bool {
         isNormalizedSkillSourceKey(skillSourceKey) &&
             isNormalizedRelativePath(repositoryRelativePath) &&
             isNormalizedAbsolutePath(upstreamCheckoutCanonicalPath) &&
             !directorySlug.isEmpty && directorySlug != "." && directorySlug != ".." &&
-            !directorySlug.contains("/") && !directorySlug.contains("\0")
+            !directorySlug.contains("/") && !directorySlug.contains("\0") &&
+            (confirmedSharedLinks?.allSatisfy { isNormalizedAbsolutePath($0.path) } ?? true)
     }
 }
 
