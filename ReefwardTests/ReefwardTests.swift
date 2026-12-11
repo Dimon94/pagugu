@@ -124,42 +124,6 @@ final class ReefwardTests: XCTestCase {
         model.dismissRegistryResetBackupPath()
     }
 
-    func testFailedInvocationSurfaceReadDisablesExposureLevelWritesEvenWithClaim() {
-        let readFailedWithClaim = HostInvocationSurface(
-            host: .claude,
-            state: .readFailed,
-            unsupportedLevels: [],
-            claimLevel: .fullyExposed
-        )
-
-        XCTAssertTrue(
-            exposureLevelPickerIsDisabled(
-                isApplyingChange: false,
-                surface: readFailedWithClaim
-            ),
-            "配置读取失败时，存在旧主张也必须禁用档位 Picker"
-        )
-    }
-
-    func testPiRestoreControlIsDisabledWhenExtensionCannotWrite() {
-        XCTAssertTrue(piRestoreConfigurationIsDisabled(
-            isApplyingChange: false,
-            health: .missing
-        ))
-        XCTAssertTrue(piRestoreConfigurationIsDisabled(
-            isApplyingChange: false,
-            health: .incompatible(installedVersion: "0")
-        ))
-        XCTAssertFalse(piRestoreConfigurationIsDisabled(
-            isApplyingChange: false,
-            health: .healthy
-        ))
-        XCTAssertTrue(piRestoreConfigurationIsDisabled(
-            isApplyingChange: true,
-            health: .healthy
-        ))
-    }
-
     func testContentViewRecoveryQuitDoesNotCallNSApplicationTerminate() throws {
         let contentView = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()
@@ -218,8 +182,8 @@ final class ReefwardTests: XCTestCase {
         )
         XCTAssertEqual(
             contentSource.components(separatedBy: ".scrollContentBackground(.hidden)").count - 1,
-            4,
-            "四个 List 都必须移除遮挡主题色的系统滚动背景"
+            2,
+            "扫描范围与最近活动的 List 都必须移除遮挡主题色的系统滚动背景"
         )
         XCTAssertTrue(
             menuSource.contains(".background(DesignTokens.Brand.themeBackground)"),

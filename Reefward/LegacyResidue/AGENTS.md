@@ -1,0 +1,9 @@
+# LegacyResidue 模块合同（L2）
+
+- 模块拥有旧版宿主残留的只读检查与用户发起的 Pi 独占产物卸载。归属边界见 repo://docs/adr/0012-unified-managed-projection-and-static-skill-index.md §4。
+- 测试入口为 repo://ReefwardTests/LegacyResidueTests.swift。
+
+## `LegacyResidue.swift` 文件合同（L3）
+
+- `LegacyResidueHandling` 接收注入的 Home。`inspect(homeDirectory:)` 返回旧 Pi 扩展、独占配置及备份的残留报告，列出未核实的路径，并为 Claude Code 与 Codex 共享配置提供手动清理步骤。Pi 备份仅识别历史写入器的两个精确文件名 `visibility.json.reefward-backup` 和 `visibility.json.reefward-backup-missing`。近似命名的文件、共享配置及其备份保留原字节。
+- `uninstallLegacyPiArtifacts(homeDirectory:)` 重新核实 Reefward 或 Pagugu 版本标识，只移除对应的 Pi 独占文件与腾空目录，成功后返回剩余残留。先删每个旧扩展的独占配置及备份，再删带归属标识的扩展脚本，使前序删除失败后仍可核实归属并重试。

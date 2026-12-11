@@ -47,7 +47,6 @@ struct NameCollisionGroup: Hashable, Sendable {
 }
 
 enum NameCollisionEngine {
-    /// 同名规则的 canonical normalization。写入共享 name-key 前也必须复用该规则检查歧义。
     static func normalizedName(_ displayName: String) -> String? {
         let trimmedName = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedName.isEmpty else { return nil }

@@ -248,11 +248,17 @@ final class RegistryTests: XCTestCase {
                 ),
             ],
             checkoutObservations: ["/checkout": observation],
+            managedSkills: [ManagedSkillRecord(
+                skillSourceKey: "example.com/repo",
+                repositoryRelativePath: "skills/example",
+                upstreamCheckoutCanonicalPath: "/checkout",
+                directorySlug: "example"
+            )],
             visibilityClaims: [VisibilityClaim(
                 skillSourceKey: "example.com/repo",
                 repositoryRelativePath: "skills/example",
-                host: .claude,
-                exposureLevel: .explicitOnly
+                host: .pi,
+                exposureLevel: .manualOnly
             )]
         ))
         let registry = AppRegistry(
@@ -271,6 +277,7 @@ final class RegistryTests: XCTestCase {
         XCTAssertEqual(document.sourceMappings.count, 1)
         XCTAssertEqual(document.checkoutObservations.count, 1)
         XCTAssertEqual(document.visibilityClaims.count, 1)
+        XCTAssertEqual(document.managedSkills.map(\.upstreamCheckoutCanonicalPath), ["/checkout"])
         XCTAssertTrue(fileManager.fileExists(atPath: root.path))
     }
 

@@ -4,6 +4,10 @@
 
 普通实现选择由代码、测试和最近的 AGENTS.md 说明。不要为局部变量、普通 helper 或格式调整创建 ADR。
 
+## 索引
+
+- [ADR-0012 统一受管投影与静态技能索引](0012-unified-managed-projection-and-static-skill-index.md)
+
 ## 命名
 
 使用四位编号和短标题：

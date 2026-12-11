@@ -1,17 +1,6 @@
 import CryptoKit
 import Foundation
 
-// L3 COORD: Reefward/Discovery/SkillDiscovery.swift
-// POS: Discovery 模块（ADR-0009 §2）。owns Discovery Scan：遍历 Scan Root、发现入口标注、
-//      Project Scan Root denylist 与 10 层深度保险、软链接解析、Canonical Path 去重防环、
-//      SKILL.md 解析校验（name 缺失/空白时回退安装目录名）与原文读取、Git 工作树根检测（.git 存在性）、
-//      复制投影内容指纹（确定性、fail closed）、Scan Issue。
-//      默认 Personal Skill Root 来自 HostProfile；does not own 宿主归因与冲突诊断、
-//      身份归因与指纹聚合（归 Identity）、Git 子进程（归 Git seam，#19）。
-// TEST: repo://ReefwardTests/DiscoveryTests.swift（scratch 扫描与 name 回退测试）；
-//       repo://ReefwardTests/DiscoveryPiRootsTests.swift（Pi 与共享 Personal Root）。
-// IN: Personal 与 Project Scan Root 路径列表；OUT: ScanResult（skills + issues + outcome）。
-
 /// Discovery Scan 的产物状态（#3 resolution §8）。
 enum ScanOutcome: Sendable {
     case complete
@@ -28,6 +17,24 @@ struct ScanIssue: Sendable, Equatable {
 enum DiscoveryOrigin: Sendable, Equatable {
     case personalSkillRoot
     case projectScanRoot
+    case managedUpstream
+}
+
+enum ManagedArtifactKind: String, Codable, Hashable, Sendable {
+    case skillProjection = "skill-projection"
+    case skillIndex = "skill-index"
+}
+
+struct ManagedOwnershipMarker: Codable, Equatable, Hashable, Sendable {
+    static let fileName = ".reefward-managed.json"
+    static let skillIndexDirectoryName = "reefward-skill-index"
+
+    let schemaVersion: Int
+    let kind: ManagedArtifactKind
+    let host: AgentHost
+    let skillSourceKey: String?
+    let repositoryRelativePath: String?
+    let upstreamCheckoutCanonicalPath: String?
 }
 
 /// Discovery Scan 发现的一个候选 Skill（未归因，只产出事实）。
@@ -38,6 +45,7 @@ struct DiscoveredSkill: Sendable, Equatable {
     let canonicalPath: String
     /// frontmatter `name`；缺失或空白时回退安装目录名（展示元数据，不参与身份）。
     let name: String
+    let description: String
     /// 发现入口。Identity 用它区分安装投影与纯来源 Skill。
     let origin: DiscoveryOrigin
     /// 包含 canonicalPath 的最内层 Git 工作树根的 canonical 路径；不在任何工作树内为 nil（复制投影）。
@@ -45,21 +53,26 @@ struct DiscoveredSkill: Sendable, Equatable {
     /// Skill 目录的确定性内容指纹；nil = 已归因（不需要）或读取不完整（不可参与聚合）。
     /// 只用于复制投影之间的呈现聚合，永不用于来源归因。
     let contentFingerprint: String?
+    let managedMarker: ManagedOwnershipMarker?
 
     init(
         asFoundPath: String,
         canonicalPath: String,
         name: String,
+        description: String = "",
         origin: DiscoveryOrigin = .personalSkillRoot,
         repositoryRootPath: String? = nil,
-        contentFingerprint: String? = nil
+        contentFingerprint: String? = nil,
+        managedMarker: ManagedOwnershipMarker? = nil
     ) {
         self.asFoundPath = asFoundPath
         self.canonicalPath = canonicalPath
         self.name = name
+        self.description = description
         self.origin = origin
         self.repositoryRootPath = repositoryRootPath
         self.contentFingerprint = contentFingerprint
+        self.managedMarker = managedMarker
     }
 }
 
@@ -191,11 +204,14 @@ enum Discovery {
         let outcome: ScanOutcome = personalRoots.isEmpty && allProjectRootsFailed
             ? .failed
             : (hasIncompleteResult ? .partial : .complete)
+        let skills = results.flatMap(\.skills)
+        let candidateRoots = Set(results.flatMap(\.candidateSourceRoots))
+        let upstreamSkills = managedUpstreamSkills(from: skills, candidateRoots: candidateRoots)
         return ScanResult(
             outcome: outcome,
-            skills: results.flatMap(\.skills),
+            skills: skills + upstreamSkills,
             issues: results.flatMap(\.issues),
-            candidateSourceRoots: Set(results.flatMap(\.candidateSourceRoots))
+            candidateSourceRoots: candidateRoots
         )
     }
 
@@ -222,45 +238,54 @@ enum Discovery {
         guard canonicals.insert(canonical).inserted else {
             return
         }
+        let markerPath = (path as NSString).appendingPathComponent(ManagedOwnershipMarker.fileName)
+        let marker: ManagedOwnershipMarker?
+        do {
+            marker = try readManagedMarker(at: markerPath, directoryName: (path as NSString).lastPathComponent)
+        } catch {
+            issues.append(ScanIssue(path: markerPath, reason: "受管所有权标记无效或不可读。请恢复有效标记后重新扫描。"))
+            partial = true
+            return
+        }
+        if marker?.kind == .skillIndex { return }
+
+        if let upstream = marker?.upstreamCheckoutCanonicalPath,
+           fm.fileExists(atPath: (upstream as NSString).appendingPathComponent(".git")) {
+            candidateSourceRoots.insert(upstream)
+        }
         if fm.fileExists(atPath: (path as NSString).appendingPathComponent(".git")) {
             candidateSourceRoots.insert(canonical)
         }
         let skillMD = (path as NSString).appendingPathComponent("SKILL.md")
 
-        if fm.fileExists(atPath: skillMD) {
-            // 命中 Skill：解析 frontmatter，叶子停止
-            if let parsed = parseSkillMD(
-                at: skillMD,
-                asFoundPath: path,
-                canonicalPath: canonical,
-                origin: origin
-            ) {
-                let repositoryRoot = enclosingWorkTreeRoot(of: canonical)
-                // 内容指纹只为复制投影计算（已归因 Skill 由 Skill Identity 裁决，ADR-0001 §3）；
-                // 读取不完整 fail closed：不产出可合并指纹并记录 Scan Issue。
-                var fingerprint: String? = nil
-                if repositoryRoot == nil {
-                    fingerprint = contentFingerprint(ofSkillAtCanonicalPath: canonical)
-                    if fingerprint == nil {
-                        issues.append(ScanIssue(
-                            path: path,
-                            reason: "Skill 内容读取不完整，无法计算内容指纹；该复制安装不参与聚合"
-                        ))
-                        partial = true
-                    }
-                }
-                skills.append(DiscoveredSkill(
-                    asFoundPath: parsed.asFoundPath,
-                    canonicalPath: parsed.canonicalPath,
-                    name: parsed.name,
-                    origin: parsed.origin,
-                    repositoryRootPath: repositoryRoot,
-                    contentFingerprint: fingerprint
-                ))
-            } else {
+        if marker != nil || fm.fileExists(atPath: skillMD) {
+            guard let metadata = parseSkillMD(at: skillMD, asFoundPath: path) else {
                 issues.append(ScanIssue(path: path, reason: "SKILL.md 不可解析（frontmatter 缺失或格式错误）"))
                 partial = true
+                return
             }
+            let repositoryRoot = marker == nil ? enclosingWorkTreeRoot(of: canonical) : nil
+            var fingerprint: String?
+            if marker == nil && repositoryRoot == nil {
+                fingerprint = contentFingerprint(ofSkillAtCanonicalPath: canonical)
+                if fingerprint == nil {
+                    issues.append(ScanIssue(
+                        path: path,
+                        reason: "Skill 内容读取不完整，无法计算内容指纹；该复制安装不参与聚合"
+                    ))
+                    partial = true
+                }
+            }
+            skills.append(DiscoveredSkill(
+                asFoundPath: path,
+                canonicalPath: canonical,
+                name: metadata.name,
+                description: metadata.description,
+                origin: origin,
+                repositoryRootPath: repositoryRoot,
+                contentFingerprint: fingerprint,
+                managedMarker: marker
+            ))
             return // 命中 Skill 后叶子停止
         }
 
@@ -329,6 +354,66 @@ enum Discovery {
                 issues: &issues,
                 candidateSourceRoots: &candidateSourceRoots,
                 partial: &partial
+            )
+        }
+    }
+
+    private static func readManagedMarker(at path: String, directoryName: String) throws -> ManagedOwnershipMarker? {
+        let attributes: [FileAttributeKey: Any]
+        do {
+            attributes = try FileManager.default.attributesOfItem(atPath: path)
+        } catch CocoaError.fileReadNoSuchFile {
+            return nil
+        } catch CocoaError.fileNoSuchFile {
+            return nil
+        }
+        guard attributes[.type] as? FileAttributeType == .typeRegular else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+
+        let marker = try JSONDecoder().decode(ManagedOwnershipMarker.self, from: Data(contentsOf: URL(fileURLWithPath: path)))
+        guard marker.schemaVersion == 1 else { throw CocoaError(.fileReadCorruptFile) }
+        switch marker.kind {
+        case .skillIndex:
+            guard directoryName == ManagedOwnershipMarker.skillIndexDirectoryName,
+                  marker.skillSourceKey == nil, marker.repositoryRelativePath == nil,
+                  marker.upstreamCheckoutCanonicalPath == nil else { throw CocoaError(.fileReadCorruptFile) }
+        case .skillProjection:
+            guard let sourceKey = marker.skillSourceKey,
+                  !sourceKey.isEmpty, sourceKey == sourceKey.trimmingCharacters(in: .whitespacesAndNewlines),
+                  let relative = marker.repositoryRelativePath,
+                  relative.isEmpty || relative.split(separator: "/", omittingEmptySubsequences: false)
+                    .allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." }),
+                  let checkout = marker.upstreamCheckoutCanonicalPath, checkout.hasPrefix("/"),
+                  (checkout as NSString).standardizingPath == checkout else { throw CocoaError(.fileReadCorruptFile) }
+        }
+        return marker
+    }
+
+    private static func managedUpstreamSkills(
+        from skills: [DiscoveredSkill],
+        candidateRoots: Set<String>
+    ) -> [DiscoveredSkill] {
+        var discoveredPaths = Set(skills.filter { $0.repositoryRootPath != nil }.map(\.canonicalPath))
+        return skills.compactMap { skill in
+            guard let checkout = skill.managedMarker?.upstreamCheckoutCanonicalPath,
+                  let relative = skill.managedMarker?.repositoryRelativePath,
+                  candidateRoots.contains(checkout) else {
+                return nil
+            }
+            let path = (checkout as NSString).appendingPathComponent(relative)
+            guard !discoveredPaths.contains(path), resolveCanonical(path) == path,
+                  enclosingWorkTreeRoot(of: path) == checkout,
+                  let metadata = parseSkillMD(
+                    at: (path as NSString).appendingPathComponent("SKILL.md"), asFoundPath: path
+                  ) else {
+                return nil
+            }
+            discoveredPaths.insert(path)
+            return DiscoveredSkill(
+                asFoundPath: path, canonicalPath: path,
+                name: metadata.name, description: metadata.description,
+                origin: .managedUpstream, repositoryRootPath: checkout
             )
         }
     }
@@ -454,52 +539,69 @@ enum Discovery {
     /// 解析顶层精确 `SKILL.md`：要求 frontmatter 起止分隔符完整且 `description` 非空白。
     /// 展示名优先取 frontmatter `name`；缺失或空白时回退 as-found 安装目录名。
     /// 其余不合格候选由扫描入口记为 Scan Issue，不进入 Skill 列表。
-    private static func parseSkillMD(
-        at path: String,
-        asFoundPath: String,
-        canonicalPath: String,
-        origin: DiscoveryOrigin
-    ) -> DiscoveredSkill? {
-        guard let content = try? String(contentsOfFile: path, encoding: .utf8) else {
-            return nil
-        }
-
-        let lines = content.components(separatedBy: .newlines)
-        guard lines.first?.trimmingCharacters(in: .whitespaces) == "---" else {
-            return nil // 无 frontmatter 开头
-        }
-
-        var name: String?
-        var description: String?
-        var hasClosingDelimiter = false
-
-        for line in lines.dropFirst() {
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            if trimmed == "---" {
-                hasClosingDelimiter = true
-                break
-            }
-
-            if trimmed.hasPrefix("name:") {
-                name = String(trimmed.dropFirst(5)).trimmingCharacters(in: .whitespaces)
-            } else if trimmed.hasPrefix("description:") {
-                description = String(trimmed.dropFirst(12)).trimmingCharacters(in: .whitespaces)
-            }
-        }
-
+    private static func parseSkillMD(at path: String, asFoundPath: String) -> (name: String, description: String)? {
+        guard let markdown = try? SkillMarkdown(at: URL(fileURLWithPath: path)) else { return nil }
         let installationDirectoryName = (asFoundPath as NSString).lastPathComponent
-        let displayName = name.flatMap { $0.isEmpty ? nil : $0 } ?? installationDirectoryName
-        guard hasClosingDelimiter,
-              !displayName.isEmpty,
-              description?.isEmpty == false else {
-            return nil
-        }
+        let displayName = markdown.name.flatMap { $0.isEmpty ? nil : $0 } ?? installationDirectoryName
+        guard !displayName.isEmpty else { return nil }
+        return (displayName, markdown.description)
+    }
+}
 
-        return DiscoveredSkill(
-            asFoundPath: asFoundPath,
-            canonicalPath: canonicalPath,
-            name: displayName,
-            origin: origin
-        )
+struct SkillMarkdown {
+    let name: String?
+    let description: String
+    private let frontmatter: [String]
+    private let rootFieldOffsets: [(key: String, offset: Int)]
+    private let body: Substring
+    private let indent: String
+    init(at path: URL) throws {
+        let content = try String(contentsOf: path, encoding: .utf8)
+        let lines = content.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+        let delimiter: (Substring) -> Bool = { $0.trimmingCharacters(in: .whitespaces) == "---" }
+        guard let first = lines.first, delimiter(first), let closing = lines.dropFirst().firstIndex(where: delimiter) else {
+            throw CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: path.path])
+        }
+        let header = lines[1..<closing].map(String.init)
+        let fields = header.enumerated().compactMap { offset, line in
+            line.wholeMatch(of: #/^( *)([a-zA-Z0-9_-]+|"[^"]+"|'[^']+') *: *(.*)$/#).map {
+                (offset: offset, indent: String($0.1), key: $0.2.trimmingCharacters(in: CharacterSet(charactersIn: "\"'")), value: String($0.3))
+            }
+        }
+        let indent = fields.map(\.indent).min() ?? ""
+        self.indent = indent
+        let rootFields = fields.filter { $0.indent == indent }
+        func scalar(_ key: String) -> String? {
+            guard let field = rootFields.first(where: { $0.key == key }) else { return nil }
+            let value = field.value.trimmingCharacters(in: .whitespaces)
+            if value.first == ">" || value.first == "|" {
+                return header[(field.offset + 1)...].prefix { $0.hasPrefix(indent + " ") }
+                    .map { $0.trimmingCharacters(in: .whitespaces) }.joined(separator: " ")
+            }
+            if value.first == "'", value.last == "'" {
+                return value.dropFirst().dropLast().replacingOccurrences(of: "''", with: "'")
+            }
+            if value.first == "\"", let quoted = try? JSONDecoder().decode(String.self, from: Data(value.utf8)) { return quoted }
+            return value.isEmpty ? nil : value.components(separatedBy: " #")[0]
+        }
+        name = scalar("name")
+        guard let description = scalar("description"), !description.isEmpty else {
+            throw CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: path.path])
+        }
+        self.description = description
+        frontmatter = header
+        rootFieldOffsets = rootFields.map { ($0.key, $0.offset) }
+        body = content[lines[closing].endIndex...]
+    }
+
+    func rendered(setting key: String, to value: String?) -> Data {
+        var excluded = IndexSet()
+        for field in rootFieldOffsets where field.key == key {
+            let end = frontmatter[(field.offset + 1)...].prefix { $0.hasPrefix(indent + " ") }.endIndex
+            excluded.insert(integersIn: field.offset..<end)
+        }
+        var header = frontmatter.enumerated().compactMap { excluded.contains($0.offset) ? nil : $0.element }
+        if let value { header.append(indent + key + ": " + value) }
+        return Data(("---\n" + header.joined(separator: "\n") + "\n---" + body).utf8)
     }
 }

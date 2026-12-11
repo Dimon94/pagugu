@@ -1,23 +1,19 @@
 import Foundation
 
-// L3 COORD: Reefward/HostProfile/HostProfile.swift
-// POS: HostProfile 模块。owns Agent Host、受支持 Skill 根、同名冲突规则、Exposure Level 与能力矩阵，
-//      以及路径到 Agent Host 的确定性归属；AgentHost / ExposureLevel 的 rawValue 是 Registry v2 稳定编码值。
-//      does not own Discovery 遍历、Host 配置 IO、Skill Identity 或 UI 投影。
-// TEST: repo://ReefwardTests/DiscoveryPiRootsTests.swift、repo://ReefwardTests/NameCollisionTests.swift、
-//       repo://ReefwardTests/HostConfigReaderTests.swift、repo://ReefwardTests/RegistryV2Tests.swift。
 
 /// 首批支持的 Agent Host。
 enum AgentHost: String, CaseIterable, Codable, Hashable, Sendable, Comparable {
     case claude = "claude"
     case codex = "codex"
     case pi = "pi"
+    case antigravity = "antigravity"
 
     var displayName: String {
         switch self {
         case .claude: return "Claude Code"
         case .codex: return "Codex"
         case .pi: return "Pi"
+        case .antigravity: return "Antigravity"
         }
     }
 
@@ -28,17 +24,19 @@ enum AgentHost: String, CaseIterable, Codable, Hashable, Sendable, Comparable {
 
 /// 调用面（Invocation Surface）的四个离散档位。
 enum ExposureLevel: String, CaseIterable, Codable, Hashable, Sendable {
-    case fullyExposed
-    case nameOnly
-    case explicitOnly
-    case fullyDisabled
+    case direct = "direct"
+    case indexed = "indexed"
+    case manualOnly = "manualOnly"
+    case disabled = "disabled"
+
+    static let defaultManaged: ExposureLevel = .indexed
 
     var displayName: String {
         switch self {
-        case .fullyExposed: return "完全暴露"
-        case .nameOnly: return "降级曝光"
-        case .explicitOnly: return "仅显式"
-        case .fullyDisabled: return "全禁用"
+        case .direct: return "常驻自动"
+        case .indexed: return "按需搜索"
+        case .manualOnly: return "仅手动"
+        case .disabled: return "停用"
         }
     }
 }
@@ -55,6 +53,18 @@ enum NameCollisionRule: Hashable, Sendable {
     case ambiguousCoexistence
 }
 
+enum HostVerificationStatus: Hashable, Sendable {
+    case verified(managedTargetRootRelativePath: String)
+    case unverified(lockReason: String)
+
+    var isWritable: Bool { managedTargetRootRelativePath != nil }
+
+    var managedTargetRootRelativePath: String? {
+        guard case .verified(let path) = self else { return nil }
+        return path
+    }
+}
+
 /// 单个 Agent Host 的只读规则档案。
 struct HostProfile: Hashable, Sendable {
     let host: AgentHost
@@ -63,11 +73,7 @@ struct HostProfile: Hashable, Sendable {
     /// Project Scan Root 内可归因给该宿主的 Skill 根。
     let projectRootRelativePaths: [String]
     let nameCollisionRule: NameCollisionRule
-    let supportedExposureLevels: Set<ExposureLevel>
-
-    func supports(_ exposureLevel: ExposureLevel) -> Bool {
-        supportedExposureLevels.contains(exposureLevel)
-    }
+    let verificationStatus: HostVerificationStatus
 
     fileprivate func containsSkill(at path: String, scope: HostSkillScope) -> Bool {
         let supportedRoots = scope == .personal
@@ -81,14 +87,13 @@ struct HostProfile: Hashable, Sendable {
     }
 }
 
-/// 三大宿主规则的 canonical owner。
 enum HostProfiles {
     static let claudeCode = HostProfile(
         host: .claude,
         personalRootRelativePaths: [".claude/skills"],
         projectRootRelativePaths: [".claude/skills"],
         nameCollisionRule: .personalShadowsProject,
-        supportedExposureLevels: Set(ExposureLevel.allCases)
+        verificationStatus: .verified(managedTargetRootRelativePath: ".claude/skills")
     )
 
     static let codex = HostProfile(
@@ -96,7 +101,7 @@ enum HostProfiles {
         personalRootRelativePaths: [".agents/skills", ".codex/skills"],
         projectRootRelativePaths: [".agents/skills"],
         nameCollisionRule: .ambiguousCoexistence,
-        supportedExposureLevels: [.fullyExposed, .explicitOnly, .fullyDisabled]
+        verificationStatus: .verified(managedTargetRootRelativePath: ".codex/skills")
     )
 
     static let pi = HostProfile(
@@ -104,10 +109,18 @@ enum HostProfiles {
         personalRootRelativePaths: [".pi/agent/skills", ".agents/skills"],
         projectRootRelativePaths: [],
         nameCollisionRule: .ambiguousCoexistence,
-        supportedExposureLevels: [.fullyExposed, .explicitOnly, .fullyDisabled]
+        verificationStatus: .verified(managedTargetRootRelativePath: ".pi/agent/skills")
     )
 
-    static let all: [HostProfile] = [claudeCode, codex, pi]
+    static let antigravity = HostProfile(
+        host: .antigravity,
+        personalRootRelativePaths: [".gemini/config/skills", ".agents/skills"],
+        projectRootRelativePaths: [".agents/skills"],
+        nameCollisionRule: .ambiguousCoexistence,
+        verificationStatus: .unverified(lockReason: "运行时未证实 — 已锁定只读")
+    )
+
+    static let all: [HostProfile] = [claudeCode, codex, pi, antigravity]
 
     /// Discovery 默认扫描的 Personal Skill Root。共享根只返回一次。
     static func personalSkillRoots(homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser) -> [String] {

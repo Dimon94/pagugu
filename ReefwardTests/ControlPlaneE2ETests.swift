@@ -1,0 +1,639 @@
+import SwiftUI
+import XCTest
+@testable import Reefward
+
+final class ControlPlaneE2ETests: XCTestCase {
+    @MainActor
+    func testMainWindowSharedTakeoverAndHostControls() async throws {
+        let fixture = try makeFixture()
+        let upstream = fixture.checkout.appendingPathComponent("alpha")
+        let markdown = upstream.appendingPathComponent("SKILL.md")
+        try fixture.write("---\nname: alpha\ndescription: >-\n  共享安装示例\n  描述续行\n---\n# 使用说明\n\n- 打开 **参考文件**\n", at: markdown)
+        try fixture.write("参考文本", at: upstream.appendingPathComponent("guide.txt"))
+        try fixture.commit("Add reader files", at: fixture.checkout)
+        let shared = fixture.home.appendingPathComponent(".agents/skills/alpha")
+        let before = try Data(contentsOf: markdown)
+        let model = fixture.model()
+        let host = NSHostingView(rootView: ContentView(model: model).frame(width: 1060, height: 640))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1060, height: 640),
+                              styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        NSApp.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+        host.sizingOptions = []
+        window.contentView = host
+        window.center()
+        window.makeKeyAndOrderFront(nil)
+        defer { window.orderOut(nil) }
+
+        func find(_ label: String) -> NSObject? {
+            func descend(_ node: NSObject) -> NSObject? {
+                let values = ["accessibilityLabel", "accessibilityTitle", "accessibilityValue"].compactMap { key in
+                    node.responds(to: NSSelectorFromString(key)) ? node.value(forKey: key) as? String : nil
+                }
+                if values.contains(label) { return node }
+                let count = node.accessibilityArrayAttributeCount(.children)
+                for case let child as NSObject in node.accessibilityArrayAttributeValues(.children, index: 0, maxCount: count) {
+                    if let match = descend(child) { return match }
+                }
+                return nil
+            }
+            return descend(host)
+        }
+
+        func element(_ label: String, enabled: Bool = false) async throws -> NSObject {
+            let deadline = ContinuousClock.now + .seconds(8)
+            while ContinuousClock.now < deadline {
+                if let match = find(label), !enabled || (match as AnyObject).isAccessibilityEnabled?() == true {
+                    return match
+                }
+                try await Task.sleep(for: .milliseconds(25))
+            }
+            throw NSError(domain: "ReefwardWindow", code: 1, userInfo: [NSLocalizedDescriptionKey: "窗口未出现可用控件「\(label)」"])
+        }
+
+        func press(_ label: String) async throws {
+            let control = try await element(label, enabled: true)
+            XCTAssertEqual((control as AnyObject).accessibilityPerformPress?(), true, label)
+        }
+
+        func attach(_ name: String) throws {
+            host.display()
+            let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+            host.cacheDisplay(in: host.bounds, to: bitmap)
+            let attachment = XCTAttachment(data: try XCTUnwrap(bitmap.representation(using: .png, properties: [:])),
+                                           uniformTypeIdentifier: "public.png")
+            attachment.name = name
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
+
+        _ = try await element("欢迎使用 Reefward")
+        try attach("初次发现空态")
+        try fixture.link(upstream, at: shared)
+        try fixture.writeSkill("local-note", at: fixture.projection(.claude, "local-note").appendingPathComponent("SKILL.md"))
+        try fixture.write("export const REEFWARD_PI_EXTENSION_VERSION = \"1\";",
+                          at: fixture.home.appendingPathComponent(".pi/agent/extensions/reefward-visibility/index.ts"))
+        try fixture.write("{\"skillOverrides\": {}}", at: fixture.home.appendingPathComponent(".claude/settings.json"))
+        await model.rescan()
+        model.searchQuery = "描述续行"
+        _ = try await element("阅读 alpha")
+        try attach("折叠描述搜索命中")
+        model.searchQuery = ""
+        try await press("绑定来源…")
+        _ = try await element("确认绑定")
+        try await press("取消")
+        try await press("手动清理步骤")
+        _ = try await element("收起步骤")
+        try await press("收起步骤")
+
+        try await press("交给 Reefward 接管")
+        for verified in Fixture.hosts {
+            _ = try await element("\(verified.displayName) · 按需搜索 · \(fixture.projection(verified, "alpha").path)")
+        }
+        _ = try await element("将移除共享旧链接 \(shared.path)。Codex、Pi、Antigravity 共读此链接，移除后将失去这个入口。Antigravity 保持只读。")
+        try attach("S2-共享根行内披露")
+        try await press("取消")
+        XCTAssertNil(model.pendingTakeoverPreview)
+        XCTAssertNil(find("确认接管"))
+        XCTAssertEqual(try fixture.linkTarget(shared), upstream.path)
+        XCTAssertEqual(try Data(contentsOf: markdown), before)
+        XCTAssertFalse(fixture.exists(fixture.registry))
+        for verified in Fixture.hosts { XCTAssertFalse(fixture.exists(fixture.projection(verified, "alpha"))) }
+        XCTAssertEqual(try fixture.git(["status", "--porcelain"], at: fixture.checkout), "")
+
+        try await press("交给 Reefward 接管")
+        try await press("确认接管")
+        let identity = fixture.localIdentity("alpha")
+        for (verified, level) in [(AgentHost.codex, ExposureLevel.direct), (.claude, .manualOnly), (.pi, .disabled)] {
+            try await press("\(verified.displayName) · 按需搜索")
+            try await press("\(verified.displayName) · \(level.displayName)")
+            _ = try await element("\(verified.displayName) · \(level.displayName)")
+            XCTAssertEqual(model.readModel.managedSkill(for: identity)?.levelsByHost[verified], level)
+        }
+        try await press("Antigravity · 运行时未证实 — 已锁定只读")
+        _ = try await element("运行时未证实 — 已锁定只读。通过真实登录态验证后开放调控。")
+        try attach("三宿主逐个切档与只读提示")
+        try await press("阅读 alpha")
+        _ = try await element("使用说明")
+        _ = try await element("复制路径")
+        _ = try await element("在 Finder 中显示")
+        try attach("只读技能文件阅读器")
+        try await press("关闭")
+        model.searchQuery = "no-matches"
+        try await press("查看全部技能")
+        XCTAssertEqual(model.searchQuery, "")
+
+        let conflict = fixture.projection(.pi, "alpha").appendingPathComponent("SKILL.md")
+        try fixture.writeSkill("alpha", at: conflict)
+        try fixture.write("本地改动", at: upstream.appendingPathComponent("guide.txt"))
+        try await press("Pi · 停用")
+        try await press("Pi · 按需搜索")
+        _ = try await element("Pi · 目录冲突")
+        _ = try await element("本地有未提交修改 · 暂停更新")
+        try attach("目录冲突与逐检出阻断")
+        try FileManager.default.moveItem(at: fixture.checkout, to: fixture.directory.appendingPathComponent("moved"))
+        try await press("重试同步")
+        _ = try await element("上游目录未找到 · 保留现有投影")
+        _ = try await element("已接管 1 · 未接管 2")
+        XCTAssertNil(find("同名共存组 · 3"))
+        XCTAssertTrue(fixture.exists(fixture.projection(.codex, "alpha")))
+        try attach("上游缺失保留投影")
+
+        try FileManager.default.moveItem(at: fixture.directory.appendingPathComponent("moved"), to: fixture.checkout)
+        try fixture.git(["remote", "add", "origin", "https://example.invalid/foreign/skills.git"], at: fixture.checkout)
+        try await press("重试同步")
+        _ = try await element("上游来源与接管记录不一致或无法确认。请恢复原来源后重试同步。")
+        _ = try await element("已接管 1 · 未接管 2")
+        try attach("上游异源保留投影")
+    }
+
+    @MainActor
+    func testS4TakeoverExposureAndZeroWriteRescan() async throws {
+        let fixture = try makeFixture()
+        let model = fixture.model()
+        let alpha = fixture.localIdentity("alpha")
+        let beta = fixture.localIdentity("beta")
+        let shared = fixture.home.appendingPathComponent(".agents/skills/alpha")
+        let oldClaude = fixture.projection(.claude, "beta")
+        let antigravity = fixture.home.appendingPathComponent(".gemini/config/skills")
+        let sentinel = antigravity.appendingPathComponent("independent/SKILL.md")
+        let antigravitySkill = fixture.checkout.appendingPathComponent("gamma")
+        let antigravityLink = antigravity.appendingPathComponent("gamma")
+        try fixture.link(fixture.checkout.appendingPathComponent("alpha"), at: shared)
+        try fixture.link(fixture.checkout.appendingPathComponent("beta"), at: oldClaude)
+        try fixture.link(antigravitySkill, at: antigravityLink)
+        try fixture.writeSkill("independent", at: sentinel)
+        let antigravityBytes = try Data(contentsOf: sentinel)
+
+        await model.start()
+        XCTAssertEqual(model.readModel.skillEntry(for: alpha)?.hosts, [.codex, .pi, .antigravity])
+        XCTAssertFalse(model.readModel.canRequestTakeover(for: fixture.localIdentity("gamma")))
+        XCTAssertTrue(model.readModel.managedSkills.isEmpty)
+        XCTAssertEqual(try fixture.linkTarget(shared), fixture.checkout.appendingPathComponent("alpha").path)
+        XCTAssertFalse(fixture.exists(fixture.registry))
+
+        model.requestTakeover(for: alpha)
+        let preview = try XCTUnwrap(model.pendingTakeoverPreview)
+        XCTAssertTrue(preview.touchesSharedAgentsRoot)
+        XCTAssertEqual(preview.replacedPersonalInstallations.first?.affectedHosts, [.codex, .pi, .antigravity])
+        XCTAssertEqual(preview.targetProjectionPathsByHost, Dictionary(uniqueKeysWithValues: Fixture.hosts.map {
+            ($0, fixture.projection($0, "alpha").path)
+        }))
+        model.cancelTakeover()
+        await model.confirmTakeover()
+        XCTAssertNil(model.pendingTakeoverPreview)
+        XCTAssertEqual(try fixture.linkTarget(shared), fixture.checkout.appendingPathComponent("alpha").path)
+        XCTAssertFalse(fixture.exists(fixture.registry))
+
+        model.requestTakeover(for: alpha)
+        await model.confirmTakeover()
+        XCTAssertNil(model.pendingTakeoverPreview)
+        XCTAssertFalse(fixture.exists(shared))
+        let document = try JSONDecoder().decode(RegistryDocument.self, from: Data(contentsOf: fixture.registry))
+        XCTAssertEqual(document.schemaVersion, 3)
+        XCTAssertEqual(document.managedSkills.first?.upstreamCheckoutCanonicalPath, fixture.checkout.path)
+        XCTAssertEqual(Set(document.visibilityClaims.map(\.host)), Set(Fixture.hosts))
+        XCTAssertTrue(document.visibilityClaims.allSatisfy { $0.exposureLevel == .indexed })
+
+        model.requestTakeover(for: beta, initialLevel: .direct)
+        await model.confirmTakeover()
+        for host in Fixture.hosts {
+            XCTAssertEqual(model.readModel.managedSkill(for: beta)?.levelsByHost[host], .direct)
+        }
+        let indexedBeta = await model.setExposureLevelForAllVerifiedHosts(.indexed, for: beta)
+        XCTAssertTrue(indexedBeta)
+        XCTAssertEqual(model.readModel.skillEntry(for: alpha)?.managedRecord, document.managedSkills.first)
+        let indexText = try Fixture.hosts.map { try fixture.text(fixture.index($0, "SKILL.md")) }
+        for host in Fixture.hosts {
+            try assertProjection(.indexed, host: host, identity: alpha, in: fixture, model: model)
+        }
+
+        let direct = await model.setExposureLevel(.direct, for: alpha, host: .codex)
+        let manual = await model.setExposureLevel(.manualOnly, for: alpha, host: .claude)
+        let disabled = await model.setExposureLevel(.disabled, for: alpha, host: .pi)
+        XCTAssertTrue(direct && manual && disabled)
+        try assertProjection(.direct, host: .codex, identity: alpha, in: fixture, model: model)
+        try assertProjection(.manualOnly, host: .claude, identity: alpha, in: fixture, model: model)
+        try assertProjection(.disabled, host: .pi, identity: alpha, in: fixture, model: model)
+
+        let enabled = await model.toggleVerifiedHost(.pi, for: alpha)
+        XCTAssertTrue(enabled)
+        try assertProjection(.indexed, host: .pi, identity: alpha, in: fixture, model: model)
+        let toggledOff = await model.toggleVerifiedHost(.pi, for: alpha)
+        XCTAssertTrue(toggledOff)
+        try assertProjection(.disabled, host: .pi, identity: alpha, in: fixture, model: model)
+        let uniform = await model.setExposureLevelForAllVerifiedHosts(.manualOnly, for: alpha)
+        XCTAssertTrue(uniform)
+        let antigravitySet = await model.setExposureLevel(.direct, for: alpha, host: .antigravity)
+        let antigravityToggle = await model.toggleVerifiedHost(.antigravity, for: alpha)
+        XCTAssertFalse(antigravitySet || antigravityToggle)
+        XCTAssertEqual(model.readModel.managedSkill(for: alpha)?.verificationStatus(for: .antigravity),
+                       .unverified(lockReason: "运行时未证实 — 已锁定只读"))
+        for host in Fixture.hosts {
+            try assertProjection(.manualOnly, host: host, identity: alpha, in: fixture, model: model)
+            try assertProjection(.indexed, host: host, identity: beta, in: fixture, model: model)
+        }
+        XCTAssertEqual(try Fixture.hosts.map { try fixture.text(fixture.index($0, "SKILL.md")) }, indexText)
+        await model.rescan()
+        XCTAssertEqual(model.reconciliationWriteOperationsCount, 0)
+        XCTAssertTrue(model.projectionConflicts.isEmpty)
+        XCTAssertEqual(try fixture.children(antigravity), ["gamma", "independent"])
+        XCTAssertEqual(try fixture.linkTarget(antigravityLink), antigravitySkill.path)
+        XCTAssertEqual(try Data(contentsOf: sentinel), antigravityBytes)
+        XCTAssertEqual(try fixture.git(["status", "--porcelain"], at: fixture.checkout), "")
+
+        let allDisabled = await model.setExposureLevelForAllVerifiedHosts(.disabled, for: alpha)
+        XCTAssertTrue(allDisabled)
+        let restarted = fixture.model()
+        await restarted.start()
+        XCTAssertEqual(restarted.readModel.skillEntry(for: alpha)?.canonicalPath, fixture.checkout.appendingPathComponent("alpha").path)
+        XCTAssertEqual(restarted.readModel.managedSkill(for: alpha)?.isUpstreamAvailable, true)
+        for host in Fixture.hosts {
+            try assertProjection(.disabled, host: host, identity: alpha, in: fixture, model: restarted)
+        }
+        XCTAssertEqual(restarted.reconciliationWriteOperationsCount, 0)
+    }
+
+    @MainActor
+    func testS5ConfirmedFastForwardRecompilesProjectionsAndReader() async throws {
+        let fixture = try makeFixture()
+        let remote = fixture.directory.appendingPathComponent("remote.git")
+        let peer = fixture.directory.appendingPathComponent("peer")
+        try fixture.git(["init", "--bare", "-b", "main", remote.path], at: fixture.directory)
+        let remoteURL = "file://localhost\(remote.path)"
+        try fixture.git(["remote", "add", "origin", remoteURL], at: fixture.checkout)
+        try fixture.git(["push", "-u", "origin", "main"], at: fixture.checkout)
+        try fixture.git(["clone", remoteURL, peer.path], at: fixture.directory)
+        let upstream = fixture.checkout.appendingPathComponent("alpha")
+        try fixture.link(upstream, at: fixture.home.appendingPathComponent(".agents/skills/alpha"))
+
+        let model = fixture.model()
+        await model.start()
+        let identity = try XCTUnwrap(model.readModel.sources.first?.skills.first?.id)
+        let node = SkillDirectoryNode.skill(identity)
+        model.requestTakeover(for: identity)
+        await model.confirmTakeover()
+        let manual = await model.setExposureLevel(.manualOnly, for: identity, host: .pi)
+        XCTAssertTrue(manual)
+        XCTAssertEqual(model.skillFiles(for: node).map(\.name), ["SKILL.md"])
+
+        let updatedSkill = peer.appendingPathComponent("alpha")
+        try fixture.write("---\nname: alpha\ndescription: >-\n  New\n  description\n---\nNew body\n",
+                          at: updatedSkill.appendingPathComponent("SKILL.md"))
+        try fixture.write("A new resource", at: updatedSkill.appendingPathComponent("guide.txt"))
+        try fixture.write("Notes without a file extension", at: updatedSkill.appendingPathComponent("README"))
+        try Data([0, 255]).write(to: updatedSkill.appendingPathComponent("blob.bin"))
+        try fixture.commit("Update skill", at: peer)
+        try fixture.git(["push", "origin", "main"], at: peer)
+        let target = try fixture.git(["rev-parse", "HEAD"], at: peer)
+
+        await model.checkNow()
+        XCTAssertEqual(model.readModel.checkoutCards(for: identity.sourceKey).first?.state, .updateAvailable)
+        try await model.prepareUpdate(skillIdentity: identity, checkoutPath: fixture.checkout.path)
+        XCTAssertEqual(model.pendingUpdatePlan?.targetSHA, target)
+        try await model.confirmUpdate()
+
+        XCTAssertEqual(model.updateResult, .success(checkoutPath: fixture.checkout.path, targetSHA: target))
+        XCTAssertEqual(try fixture.git(["rev-parse", "HEAD"], at: fixture.checkout), target)
+        XCTAssertEqual(try fixture.git(["status", "--porcelain"], at: fixture.checkout), "")
+        XCTAssertEqual(model.readModel.checkoutCards(for: identity.sourceKey).first?.state, .upToDate)
+        XCTAssertNil(model.updateRefreshFailure)
+        for host in Fixture.hosts {
+            let projection = fixture.projection(host, "alpha")
+            XCTAssertTrue(try fixture.text(projection.appendingPathComponent("SKILL.md")).contains("New body"))
+            XCTAssertEqual(try fixture.linkTarget(projection.appendingPathComponent("guide.txt")),
+                           upstream.appendingPathComponent("guide.txt").path)
+            if host != .pi {
+                let exactCatalog = "name\tdescription\tskill_md_path\nalpha\tNew description\t\(projection.path)/SKILL.md\n"
+                XCTAssertEqual(try fixture.text(fixture.index(host, "catalog.tsv")), exactCatalog)
+            }
+            try assertProjection(host == .pi ? .manualOnly : .indexed, host: host,
+                                 identity: identity, in: fixture, model: model)
+        }
+
+        XCTAssertEqual(model.readModel.description(for: node), "New description")
+        XCTAssertEqual(model.skillFiles(for: node), [
+            SkillFileReadModel(name: "SKILL.md", canonicalPath: upstream.appendingPathComponent("SKILL.md").path),
+            SkillFileReadModel(name: "README", canonicalPath: upstream.appendingPathComponent("README").path),
+            SkillFileReadModel(name: "guide.txt", canonicalPath: upstream.appendingPathComponent("guide.txt").path),
+        ])
+        XCTAssertEqual(model.readSkillFile(named: "README", for: node), "Notes without a file extension")
+        XCTAssertEqual(model.readSkillFile(named: "guide.txt", for: node), "A new resource")
+        XCTAssertTrue(model.readSkillFile(named: "SKILL.md", for: node)?.contains("New body") == true)
+        XCTAssertNil(model.readSkillFile(named: "blob.bin", for: node))
+        XCTAssertNil(model.readSkillFile(named: "../.git/config", for: node))
+    }
+
+    @MainActor
+    func testMappedCopyAndConflictRecoveryPreserveUserFilesAndMissingUpstream() async throws {
+        let fixture = try makeFixture()
+        let model = fixture.model()
+        let alpha = fixture.localIdentity("alpha")
+        let copy = fixture.projection(.claude, "user-copy").appendingPathComponent("SKILL.md")
+        let collision = fixture.projection(.codex, "alpha").appendingPathComponent("SKILL.md")
+        try fixture.writeSkill("alpha", at: copy)
+        try fixture.writeSkill("user-owned", at: collision)
+        let copyBytes = try Data(contentsOf: copy)
+        let collisionBytes = try Data(contentsOf: collision)
+
+        await model.start()
+        XCTAssertEqual(model.readModel.unattributedInstallations.count, 2)
+        model.requestTakeover(for: alpha)
+        XCTAssertNil(model.pendingTakeoverPreview)
+        await model.addProjectScanRoot(fixture.checkout)
+        let mapped = await model.createSourceMapping(
+            installationCanonicalPath: copy.deletingLastPathComponent().path, targetIdentity: alpha
+        )
+        XCTAssertTrue(mapped)
+        XCTAssertTrue(model.readModel.canRequestTakeover(for: alpha))
+        XCTAssertTrue(model.readModel.skillEntry(for: alpha)?.installations.contains(where: \.isManuallyMapped) == true)
+        XCTAssertEqual(try Data(contentsOf: copy), copyBytes)
+        XCTAssertFalse(fixture.exists(fixture.projection(.pi, "alpha")))
+
+        let upstream = fixture.checkout.appendingPathComponent("alpha")
+        let shared = fixture.home.appendingPathComponent(".agents/skills/alpha")
+        let unconfirmed = fixture.home.appendingPathComponent(".agents/skills/added-later")
+        try fixture.link(upstream, at: shared)
+        await model.rescan()
+        model.requestTakeover(for: alpha)
+        XCTAssertEqual(try XCTUnwrap(model.pendingTakeoverPreview).replacedPersonalInstallations.map(\.asFoundPath), [shared.path])
+        await model.confirmTakeover()
+        let conflict = try XCTUnwrap(model.readModel.managedSkill(for: alpha)?.conflicts.first)
+        XCTAssertEqual(model.projectionConflicts, [conflict])
+        XCTAssertEqual(conflict.host, .codex)
+        XCTAssertEqual(conflict.targetPath, collision.deletingLastPathComponent().path)
+        XCTAssertEqual(conflict.reason, .unmanagedTargetExists)
+        XCTAssertTrue(conflict.recoverySuggestion.contains("重试同步"))
+        XCTAssertEqual(try Data(contentsOf: collision), collisionBytes)
+        XCTAssertTrue(fixture.exists(fixture.projection(.claude, "alpha")))
+        XCTAssertTrue(fixture.exists(fixture.projection(.pi, "alpha")))
+        XCTAssertEqual(try Data(contentsOf: copy), copyBytes)
+        XCTAssertEqual(try fixture.linkTarget(shared), upstream.path)
+
+        try fixture.link(upstream, at: unconfirmed)
+        let modelAfterRestart = fixture.model()
+        await modelAfterRestart.start()
+        XCTAssertEqual(modelAfterRestart.projectionConflicts, [conflict])
+        XCTAssertEqual(try fixture.linkTarget(shared), upstream.path)
+        try FileManager.default.moveItem(at: collision.deletingLastPathComponent(),
+                                         to: fixture.directory.appendingPathComponent("user-owned"))
+        await modelAfterRestart.rescan()
+        XCTAssertNil(modelAfterRestart.pendingTakeoverPreview)
+        XCTAssertFalse(fixture.exists(shared))
+        XCTAssertEqual(try fixture.linkTarget(unconfirmed), upstream.path)
+        let disabled = await modelAfterRestart.setExposureLevelForAllVerifiedHosts(.disabled, for: alpha)
+        XCTAssertTrue(disabled)
+        XCTAssertFalse(fixture.exists(shared))
+        try fixture.link(upstream, at: shared)
+        let enabled = await modelAfterRestart.setExposureLevelForAllVerifiedHosts(.indexed, for: alpha)
+        XCTAssertTrue(enabled)
+        XCTAssertEqual(try fixture.linkTarget(shared), upstream.path)
+        try FileManager.default.removeItem(at: shared)
+        XCTAssertTrue(modelAfterRestart.projectionConflicts.isEmpty)
+        try assertProjection(.indexed, host: .codex, identity: alpha, in: fixture, model: modelAfterRestart)
+        let codexMarkdown = fixture.projection(.codex, "alpha").appendingPathComponent("SKILL.md")
+        let projectionBytes = try Data(contentsOf: codexMarkdown)
+        let movedCheckout = fixture.directory.appendingPathComponent("moved")
+        try FileManager.default.moveItem(at: fixture.checkout, to: movedCheckout)
+
+        await modelAfterRestart.rescan()
+        XCTAssertEqual(modelAfterRestart.readModel.managedSkill(for: alpha)?.isUpstreamAvailable, false)
+        XCTAssertEqual(Set(modelAfterRestart.projectionConflicts.map(\.host)), Set(Fixture.hosts))
+        XCTAssertTrue(modelAfterRestart.projectionConflicts.allSatisfy { $0.reason == .upstreamMissing })
+        XCTAssertEqual(modelAfterRestart.readModel.unattributedInstallations.map(\.displayName), ["alpha"])
+        XCTAssertNil(modelAfterRestart.readModel.nameCollision(for: alpha))
+        let blocked = await modelAfterRestart.setExposureLevel(.disabled, for: alpha, host: .codex)
+        XCTAssertFalse(blocked)
+        XCTAssertEqual(try Data(contentsOf: codexMarkdown), projectionBytes)
+
+        try FileManager.default.moveItem(at: movedCheckout, to: fixture.checkout)
+        await modelAfterRestart.rescan()
+        XCTAssertTrue(modelAfterRestart.projectionConflicts.isEmpty)
+        try assertProjection(.indexed, host: .codex, identity: alpha, in: fixture, model: modelAfterRestart)
+        XCTAssertEqual(try fixture.git(["status", "--porcelain"], at: fixture.checkout), "")
+    }
+
+    @MainActor
+    func testS6DifferentOriginPreservesManagedProjectionAndIndexUntilRestored() async throws {
+        let fixture = try makeFixture()
+        let remoteA = "https://example.invalid/a/skills.git"
+        let remoteB = "https://example.invalid/b/skills.git"
+        try fixture.git(["remote", "add", "origin", remoteA], at: fixture.checkout)
+        let markdown = fixture.checkout.appendingPathComponent("alpha/SKILL.md")
+        let shared = fixture.home.appendingPathComponent(".agents/skills/alpha")
+        try fixture.link(markdown.deletingLastPathComponent(), at: shared)
+        let model = fixture.model()
+        await model.start()
+        let alpha = SkillIdentity(sourceKey: try XCTUnwrap(SkillSourceKey.normalize(remoteURL: remoteA)),
+                                  repositoryRelativePath: "alpha")
+        model.requestTakeover(for: alpha)
+        await model.confirmTakeover()
+        let generated = Fixture.hosts.flatMap { host in
+            let projection = fixture.projection(host, "alpha")
+            return [projection.appendingPathComponent("SKILL.md"),
+                    projection.appendingPathComponent(".reefward-managed.json"), fixture.index(host, "catalog.tsv")]
+        }
+        let installed = try generated.map { try Data(contentsOf: $0) }
+        let original = try Data(contentsOf: markdown)
+
+        try fixture.git(["remote", "set-url", "origin", remoteB], at: fixture.checkout)
+        try fixture.writeSkill("alpha", description: "Foreign description", body: "Foreign body", at: markdown)
+        await model.rescan()
+
+        XCTAssertEqual(model.reconciliationWriteOperationsCount, 0)
+        XCTAssertEqual(try generated.map { try Data(contentsOf: $0) }, installed)
+        XCTAssertEqual(Set(model.projectionConflicts.map(\.host)), Set(Fixture.hosts))
+        XCTAssertTrue(model.projectionConflicts.allSatisfy { $0.reason == .upstreamSourceMismatch })
+        XCTAssertEqual(model.readModel.managedSkill(for: alpha)?.isUpstreamAvailable, false)
+        XCTAssertTrue(model.readModel.unattributedInstallations.isEmpty)
+        XCTAssertNil(model.readModel.nameCollision(for: alpha))
+        XCTAssertFalse(model.readModel.sources.contains { $0.id == SkillSourceKey.normalize(remoteURL: remoteB) })
+
+        try fixture.git(["remote", "set-url", "origin", remoteA], at: fixture.checkout)
+        try original.write(to: markdown)
+        await model.rescan()
+        XCTAssertTrue(model.projectionConflicts.isEmpty)
+        XCTAssertEqual(model.readModel.managedSkill(for: alpha)?.isUpstreamAvailable, true)
+        XCTAssertEqual(model.reconciliationWriteOperationsCount, 0)
+        XCTAssertEqual(try generated.map { try Data(contentsOf: $0) }, installed)
+    }
+
+    @MainActor
+    func testRegistryWriteFailureLeavesConfirmedInstallationsUntouched() async throws {
+        let fixture = try makeFixture()
+        let model = fixture.model(persistence: Persistence(directoryURL: fixture.registry.deletingLastPathComponent()) {
+            throw CocoaError(.fileWriteOutOfSpace)
+        })
+        let shared = fixture.home.appendingPathComponent(".agents/skills/alpha")
+        let upstream = fixture.checkout.appendingPathComponent("alpha")
+        try fixture.link(upstream, at: shared)
+
+        await model.start()
+        model.requestTakeover(for: fixture.localIdentity("alpha"))
+        XCTAssertNotNil(model.pendingTakeoverPreview)
+        await model.confirmTakeover()
+
+        XCTAssertTrue(model.projectionError?.contains("Registry 写入失败") == true)
+        XCTAssertTrue(model.readModel.managedSkills.isEmpty)
+        XCTAssertFalse(fixture.exists(fixture.registry))
+        XCTAssertEqual(try fixture.linkTarget(shared), upstream.path)
+        for host in Fixture.hosts {
+            XCTAssertFalse(fixture.exists(fixture.projection(host, "alpha")))
+        }
+    }
+
+    @MainActor
+    func testPiUninstallOnlyRemovesVerifiedResidue() async throws {
+        let fixture = try makeFixture()
+        let model = fixture.model()
+        let piFiles = [
+            ".pi/agent/extensions/reefward-visibility/index.ts": "export const REEFWARD_PI_EXTENSION_VERSION = \"1\";",
+            ".pi/agent/reefward/visibility.json": "{}",
+            ".pi/agent/reefward/visibility.json.reefward-backup": "{}",
+        ]
+        let preserved = [
+            ".pi/agent/extensions/pagugu-visibility/index.ts": "export const someOtherExtension = 1;",
+            ".claude/settings.json": "{\"skillOverrides\": {}}",
+            ".claude/settings.json.reefward-backup": "{}",
+            ".codex/config.toml": "[[skills.config]]\npath = \"/example\"\nenabled = false\n",
+            ".codex/agents/openai.yaml": "policy:\n  allow_implicit_invocation: false\n",
+        ]
+        let allFiles = piFiles.merging(preserved) { first, _ in first }
+        for (path, bytes) in allFiles {
+            try fixture.write(bytes, at: fixture.home.appendingPathComponent(path))
+        }
+        await model.start()
+        XCTAssertTrue(model.legacyResidueReport.hasRemovablePiArtifacts)
+        XCTAssertEqual(Set(model.legacyResidueReport.sharedConfigHints.map(\.host)), [.claude, .codex])
+        for (path, bytes) in allFiles {
+            XCTAssertEqual(try fixture.text(fixture.home.appendingPathComponent(path)), bytes)
+        }
+        let removed = await model.uninstallLegacyPiExtension()
+        XCTAssertTrue(removed)
+        let refused = await model.uninstallLegacyPiExtension()
+        XCTAssertFalse(refused)
+        XCTAssertFalse(model.legacyResidueReport.hasRemovablePiArtifacts)
+        XCTAssertNotNil(model.legacyResidueReport.unrecognizedPiExtensionPath)
+        for path in piFiles.keys {
+            XCTAssertFalse(fixture.exists(fixture.home.appendingPathComponent(path)))
+        }
+        for (path, bytes) in preserved {
+            XCTAssertEqual(try fixture.text(fixture.home.appendingPathComponent(path)), bytes)
+        }
+    }
+
+    @MainActor
+    private func assertProjection(
+        _ level: ExposureLevel, host: AgentHost, identity: SkillIdentity, in fixture: Fixture, model: AppModel,
+        file: StaticString = #filePath, line: UInt = #line
+    ) throws {
+        XCTAssertEqual(model.readModel.managedSkill(for: identity)?.levelsByHost[host], level, file: file, line: line)
+        let slug = identity.repositoryRelativePath
+        let directory = fixture.projection(host, slug)
+        let catalog = fixture.index(host, "catalog.tsv")
+        let containsEntry = fixture.exists(catalog) ? try fixture.text(catalog).contains("\n\(slug)\t") : false
+        XCTAssertEqual(containsEntry, level == .indexed, file: file, line: line)
+        if level == .disabled {
+            XCTAssertFalse(fixture.exists(directory), file: file, line: line)
+            return
+        }
+        XCTAssertTrue(fixture.exists(directory.appendingPathComponent(".reefward-managed.json")), file: file, line: line)
+        let markdown = try fixture.text(directory.appendingPathComponent("SKILL.md"))
+        let isolated = level == .indexed || level == .manualOnly
+        XCTAssertEqual(markdown.contains("disable-model-invocation: true"), isolated, file: file, line: line)
+        let policy = directory.appendingPathComponent("agents/openai.yaml")
+        XCTAssertEqual(fixture.exists(policy), isolated, file: file, line: line)
+        if isolated {
+            XCTAssertEqual(try fixture.text(policy), "policy:\n  allow_implicit_invocation: false\n", file: file, line: line)
+        }
+    }
+
+    private func makeFixture() throws -> Fixture {
+        let directory = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
+        let fixture = Fixture(directory: directory)
+        try FileManager.default.createDirectory(at: fixture.checkout, withIntermediateDirectories: true)
+        addTeardownBlock { try FileManager.default.removeItem(at: directory) }
+        try fixture.git(["init", "-b", "main"], at: fixture.checkout)
+        for skill in ["alpha", "beta", "gamma"] {
+            try fixture.writeSkill(skill, at: fixture.checkout.appendingPathComponent("\(skill)/SKILL.md"))
+        }
+        try fixture.commit("Initial skills", at: fixture.checkout)
+        return fixture
+    }
+
+    private struct Fixture {
+        static let hosts: [AgentHost] = [.claude, .codex, .pi]
+        let directory: URL
+        var home: URL { directory.appendingPathComponent("home") }
+        var checkout: URL { directory.appendingPathComponent("checkout") }
+        var registry: URL { directory.appendingPathComponent("data/registry.json") }
+
+        @MainActor
+        func model(persistence: Persistence? = nil) -> AppModel {
+            AppModel(homeDirectory: home, persistence: persistence ?? Persistence(directoryURL: registry.deletingLastPathComponent()))
+        }
+
+        func localIdentity(_ skill: String) -> SkillIdentity {
+            SkillIdentity(sourceKey: .localPath(checkout.path), repositoryRelativePath: skill)
+        }
+
+        func projection(_ host: AgentHost, _ skill: String) -> URL {
+            let root = HostProfiles.all.first { $0.host == host }?.verificationStatus.managedTargetRootRelativePath
+            return home.appendingPathComponent(root!).appendingPathComponent(skill)
+        }
+
+        func index(_ host: AgentHost, _ file: String) -> URL {
+            projection(host, "reefward-skill-index").appendingPathComponent(file)
+        }
+
+        func writeSkill(_ name: String, description: String = "Original description", body: String = "Original body", at url: URL) throws {
+            try write("---\nname: \(name)\ndescription: \(description)\n---\n\(body)\n", at: url)
+        }
+
+        func write(_ text: String, at url: URL) throws {
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(text.utf8).write(to: url)
+        }
+
+        func text(_ url: URL) throws -> String { try String(contentsOf: url, encoding: .utf8) }
+
+        func children(_ url: URL) throws -> [String] {
+            try FileManager.default.contentsOfDirectory(atPath: url.path).sorted()
+        }
+
+        func exists(_ url: URL) -> Bool { FileManager.default.fileExists(atPath: url.path) }
+
+        func link(_ target: URL, at url: URL) throws {
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try FileManager.default.createSymbolicLink(at: url, withDestinationURL: target)
+        }
+
+        func linkTarget(_ url: URL) throws -> String {
+            try FileManager.default.destinationOfSymbolicLink(atPath: url.path)
+        }
+
+        func commit(_ message: String, at checkout: URL) throws {
+            try git(["add", "--all"], at: checkout)
+            try git(["-c", "user.name=Reefward Test", "-c", "user.email=reefward@example.invalid", "commit", "-m", message], at: checkout)
+        }
+
+        @discardableResult
+        func git(_ arguments: [String], at directory: URL) throws -> String {
+            let process = Process()
+            let output = Pipe()
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+            process.arguments = ["-c", "core.hooksPath=/dev/null"] + arguments
+            process.currentDirectoryURL = directory
+            process.standardOutput = output
+            process.standardError = output
+            try process.run()
+            let data = output.fileHandleForReading.readDataToEndOfFile()
+            process.waitUntilExit()
+            let text = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .newlines)
+            guard process.terminationStatus == 0 else {
+                throw NSError(domain: "ControlPlaneGit", code: Int(process.terminationStatus),
+                              userInfo: [NSLocalizedDescriptionKey: text])
+            }
+            return text
+        }
+    }
+}

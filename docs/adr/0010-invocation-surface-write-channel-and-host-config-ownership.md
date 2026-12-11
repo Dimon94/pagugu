@@ -1,6 +1,8 @@
 # 调用面写通道与宿主配置所有权
 
-Status: accepted
+Status: superseded
+
+Superseded by ADR-0012（repo://docs/adr/0012-unified-managed-projection-and-static-skill-index.md）
 
 Related: repo://GLOSSARY.md、repo://docs/adr/0002-skill-source-mapping.md、repo://docs/adr/0007-audit-evidence-and-recovery-presentation.md、repo://docs/adr/0008-app-registry-persistence-contract.md
 

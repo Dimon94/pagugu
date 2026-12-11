@@ -5,11 +5,11 @@
 ## 已确认词汇
 
 **Reefward**
-: 面向 Codex、Claude Code 与 Pi 的本地 macOS Agent Skill 管理、安全同步与调用面调控应用。当前实现状态以 repo://docs/architecture/current-system-map.md 为准。
+: 面向 Codex、Claude Code、Antigravity 与 Pi 的本地 macOS Agent Skill 管理、安全同步与调用面调控应用。当前实现状态以 repo://docs/architecture/current-system-map.md 为准。
 
 **Agent Host**
-: 加载 Skill 的宿主环境。首批宿主为 Codex、Claude Code 与 Pi。
-_Avoid_: 把 `.agents`、`.claude`、`.codex` 或 `.pi` 目录本身当成 Agent。
+: 加载并运行 **Skill** 的宿主环境（即 **数据面**）。受支持宿主为 Codex、Claude Code、Antigravity（反重力）与 Pi。
+_Avoid_: 把 `.agents`、`.claude`、`.codex`、`.gemini` 或 `.pi` 目录本身当成 Agent；Harness。
 
 **Skill**
 : Skill Source 内一个仓内路径下的 Skill 内容单元，由 Skill Identity 标识。它是列表的 canonical 条目，聚合自身全部 Skill Installation。在 Project Scan Root 中发现的 Skill 可以没有任何 Skill Installation（仅来源条目）。
@@ -28,11 +28,11 @@ _Avoid_: 把未规范化的远程 URL 原文当键、按安装目录反推来源
 _Avoid_: 副本、拷贝；用 Worktree 统称全部物理检出。
 
 **Skill Installation**
-: Agent Host 可读取的 Skill 投影。它可以是软链接、复制内容或受托管插件提供的有效来源。
+: Agent Host 可读取的 Skill 投影。形态包括软链接、复制、仓库本体与受管投影。
 _Avoid_: 把安装投影反向当成 Skill Source、覆盖同名异源内容。
 
 **Projection Type**
-: Skill Installation 的形态分类：软链接、复制、仓库本体（安装路径即 Skill Source 工作树）。软链接完全解析后归因到目标所在的 Skill Source；复制不自动归因。
+: Skill Installation 的形态分类。软链接解析到来源，复制投影由有效来源映射归因，仓库本体的安装路径即工作树，受管投影通过 Reefward 所有权标记和接管记录关联上游。
 
 **Unattributed Installation**
 : 无法唯一归因到 Skill Source 的 Skill Installation（界面标注「来源不明」）：软链接目标不在任何已发现 Skill Source 内，或复制投影没有有效的来源映射。不可更新，维护有效来源映射后获得身份。内容完全一致的多个复制安装（完整内容指纹相同）自动聚合为一个只读呈现组：一个条目聚合全部安装位置与 Agent Host 槽位；内容不同或读取不完整时各自单列。聚合仅是呈现，不推断 Skill Source 或更新目标。
@@ -43,7 +43,7 @@ _Avoid_: 用内容哈希或相似度启发式把复制投影归因到 Skill Sour
 _Avoid_: 用 frontmatter `name`、安装目录名或安装位置作去重主键。
 
 **Personal Skill Root**
-: Reefward 自动发现个人 Skill Installation 的受支持根目录。首批为 `~/.claude/skills`（Claude Code）、`~/.agents/skills`（Codex 与 Pi 共享）、`~/.codex/skills`（Codex 向后兼容保留）与 `~/.pi/agent/skills`（Pi）。一个根可以服务多个 Agent Host。
+: Reefward 自动发现个人 Skill Installation 的受支持根目录。Claude Code 使用 `~/.claude/skills`，Codex 使用 `~/.codex/skills`，Pi 使用 `~/.pi/agent/skills`，Antigravity 使用 `~/.gemini/config/skills`。Codex、Pi 与 Antigravity 共读 `~/.agents/skills`。
 
 **Project Scan Root**
 : 用户明确选择并保存的项目父目录。Reefward 只在这些目录内递归发现任意含 SKILL.md 的目录，不遍历整个 Home。保存时校验：不得为文件系统根、Home 目录、Personal Skill Root 本身或其祖先。
@@ -75,7 +75,7 @@ _Avoid_: 人工覆盖软链接或仓库本体的归因、把映射指向未发�
 _Avoid_: 静默删除失效记录、用部分或失败 Scan Result 判定失效、引入人工确认复活中间态。
 
 **App Registry**
-: Reefward 在 Application Support 中保存的单个本地 JSON。v2 恰好拥有四类当前主张：Project Scan Root 集合、来源映射集合、逐检出单槽上次观察结果与可见性主张集合（Claude/Codex；Pi 按 ADR-0011 由独占文件持有）；不拥有 Skill 内容、任何派生状态与审计证据——审计证据是物理独立的 append-only 历史集合。持久合同见 repo://docs/adr/0008-app-registry-persistence-contract.md 与 repo://docs/adr/0010-invocation-surface-write-channel-and-host-config-ownership.md。
+: Reefward 在 Application Support 中保存的单个本地 JSON。v3 持有 Project Scan Root、来源映射、逐检出单槽观察、接管记录与已验证宿主的可见性主张。审计证据保存在独立文件。持久合同见 repo://docs/adr/0008-app-registry-persistence-contract.md 与 repo://docs/adr/0012-unified-managed-projection-and-static-skill-index.md。
 _Avoid_: 把派生状态、运行中状态、调用面文件事实或审计历史当作 Registry 内容；把检查计划当作持久字段。
 
 **Git Fact**
@@ -127,15 +127,42 @@ _Avoid_: 用同名共存组做去重主键或归因依据。
 : 人通过 `/name`、`$name` 等入口主动触发 Skill，不依赖模型自主决策。
 
 **调用面档位（Exposure Level）**
-: 调用面的离散状态：完全暴露、降级曝光（name-only）、仅显式、全禁用。各 Agent Host 支持的档位集合不同；不支持的档位如实呈现为缺口，不静默降级。
+: 已接管 Skill 对已验证宿主的四种离散状态。常驻自动允许宿主隐式发现及人类显式调用。按需搜索默认隐藏隐式曝光并保留静态索引发现及人类显式调用。仅手动只保留人类显式调用。停用移除该宿主的受管投影。
 _Avoid_: 用宿主不支持的名义档位冒充实际生效档位。
 
 **宿主规则档案（Host Profile）**
-: 单个 Agent Host 的 Skill 规则内化：发现根集合、同名共存语义（遮蔽或歧义共存）、调用面控制通道与配置 schema。规则逐宿主参数化。Pi 通过 Reefward 自带扩展支持「完全暴露 / 仅显式 / 全禁用」三档；「仅显式」从模型上下文隐藏 Skill，「全禁用」同时阻断显式 `/skill:name`。Pi 不支持「降级曝光」。
+: 单个 Agent Host 的发现根、同名规则与受管写入资格。Claude Code、Codex 与 Pi 各有专属受管目标根。Antigravity 参与发现与同名诊断，登录态实证完成前锁定只读。
 _Avoid_: 把某一宿主的规则当作所有宿主的默认。
 
 **可见性主张（Visibility Claim）**
-: 用户对「Skill × Agent Host × 调用面档位」的主张。Agent Host 配置文件的事实优先：主张与事实分歧时呈现不覆盖，恢复只能由用户显式触发；失效语义复用失效映射（标注保留、不静默删除）。
+: App Registry 持有的「Skill × 已验证 Agent Host × 调用面档位」期望态。调和同步据此更新归属 Reefward 的产物，并报告外部目标冲突。
+
+**控制面 / 数据面（Control Plane / Data Plane）**
+: 架构职责边界：Reefward 作为本地 **控制面** 持有 **Skill Source** 策略与 **可见性主张** 并编译投影产物；各 **Agent Host** 作为 **数据面** 只消费编译后的目录与索引，不反向充当策略真相。
+_Avoid_: 把宿主运行时进程或外部配置文件当作策略唯一真相。
+
+**受管投影（Managed Projection）**
+: Reefward 在已验证宿主专属个人根生成的技能安装目录，带有所有权标记并关联只读上游。薄 SKILL.md 与逐技能 openai.yaml 控制调用面，兄弟资源通过软链接访问。
+_Avoid_: 直接编辑上游仓库内的 `SKILL.md`、把生成产物反向当成内容真相。
+
+**交给 Reefward 接管（Takeover）**
+: 用户显式确认已归因 Skill 的接管动作。预览披露专属目标根和共享旧链接的影响，确认后记录上游检出锚点并生成受管投影。默认档位为「按需搜索」。
+
+**调和同步（Reconciliation）**
+: 比较期望状态（**Skill Source** + **可见性主张**）与各 **Agent Host** 磁盘实际状态，产出最小差异补丁并幂等收敛到期望态的过程；只操作 Reefward 声明所有权的 **受管投影**。
+_Avoid_: 清空整个宿主目录或非幂等盲目覆写。
+
+**双视图调用面（Split-Horizon Surface）**
+: 同一批 **Skill** 对不同调用方呈现两个隔离视图的不变量：Agent 自动发现视图仅包含允许 **隐式曝光** 的条目，仅人类调用的条目必须物理排除在 Agent 发现视图之外，同时人类视图在受支持 **Agent Host** 上保留全量原生 **显式调用**。
+_Avoid_: 仅靠 system prompt 软约束劝阻模型不使用某个 Skill。
+
+**渐进式披露（Progressive Disclosure）**
+: 分层按需加载 **Skill** 的信息组织方式：首轮仅常驻极短的 L1 路由摘要，任务命中后按需读取 L2 完整 `SKILL.md` 与 L3 附带脚本，控制上下文预算与缓存稳定性。
+_Avoid_: 启动时把全部 Skill 正文一次性注入系统提示词。
+
+**技能索引（Skill Index）**
+: Reefward 在每个有「按需搜索」条目的宿主生成的静态元 Skill。入口描述固定，`catalog.tsv` 只收录当前宿主的按需条目，供 Agent 定位并按需读取对应 `SKILL.md`。
+_Avoid_: 在索引中混入业务执行指令或暴露仅人类调用的 Skill。
 
 ## 品牌策略词汇
 

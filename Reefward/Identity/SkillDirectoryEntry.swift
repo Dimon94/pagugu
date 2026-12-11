@@ -1,11 +1,5 @@
 import Foundation
 
-// L3 COORD: Reefward/Identity/SkillDirectoryEntry.swift
-// POS: Identity 模块（纯函数，ADR-0009 §2）。owns Skill 目录条目、来源/检出分组、
-//      逐检出 Skill 成员清单、复制投影呈现组，以及含 Personal/Project scope 的逐 Installation 来源映射投影值类型。
-//      映射不拥有 Skill Source、Checkout 或 Git 状态事实。
-// TEST: repo://ReefwardTests/IdentityTests.swift（分组、指纹与映射投影表测试）。
-
 /// Projection Type（GLOSSARY.md）：Skill Installation 的形态分类。
 enum ProjectionType: String, Hashable, Sendable {
     /// 软链接：完全解析后归因到目标所在的 Skill Source。
@@ -14,12 +8,14 @@ enum ProjectionType: String, Hashable, Sendable {
     case copy
     /// 仓库本体：安装路径即 Skill Source 工作树。
     case repositorySelf
+    case managed
 
     var displayName: String {
         switch self {
         case .symlink: return "软链接"
         case .copy: return "复制"
         case .repositorySelf: return "仓库本体"
+        case .managed: return "受管投影"
         }
     }
 }
@@ -57,6 +53,21 @@ struct SkillDirectoryEntry: Identifiable, Hashable, Sendable {
     /// Skill 内容的 canonical 路径（SKILL.md 原文读取与安装事实展示用）。
     let canonicalPath: String
     let installations: [SkillInstallation]
+    let managedRecord: ManagedSkillRecord?
+
+    init(
+        id: SkillIdentity,
+        displayName: String,
+        canonicalPath: String,
+        installations: [SkillInstallation],
+        managedRecord: ManagedSkillRecord? = nil
+    ) {
+        self.id = id
+        self.displayName = displayName
+        self.canonicalPath = canonicalPath
+        self.installations = installations
+        self.managedRecord = managedRecord
+    }
 
     /// 宿主并集（S2：logo 槽位点亮 = 任一安装事实）。
     var hosts: Set<AgentHost> {

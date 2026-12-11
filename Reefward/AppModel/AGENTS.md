@@ -1,12 +1,21 @@
 # AppModel 模块合同（L2）
 
-模块职责: @MainActor composition root（ADR-0009 §7）。owns Skill Read Model 只读投影（含人工来源映射、目录逐检出状态短语、五档静默排序、同名共存组徽标与逐宿主诊断、调用面实时档位/主张/分歧/Unsupported/读取失败）、受限恢复与主张动作错误投影（RegistryRecovery / ProjectScanRootError / SourceMappingError / VisibilityClaimActionError）、Claude Code 四档与 Codex 三档切换/重应用/采用磁盘/单槽恢复的顺序编排、Pi 扩展实时健康/安装升级与三档独占配置写入/单槽恢复编排、Pi reload 提示、目录收起、App 级 Check/Update 单一互斥、Check Run/Update 瞬态与失败/取消投影、审计历史投影（auditHistory，只服务呈现）、全部 UI intent 唯一入口、启动与刷新流水线编排（Registry → Discovery → Git inspection → Identity → Eligibility）。每次发布经 HostConfigReader 重读宿主文件事实，并按 Registry Claim 实时派生分歧；按实时身份与 remote-tracking ref 重推导观察 freshness。失效成功观察保留在 Registry 但不投影观察时间。确认页取消或 Update Run 失败后，目标检出在本次 App 会话新的成功检查前不再消费旧观察，固定投影为 check-unknown。does not own 直接 Git/文件系统/持久 IO（经 HostConfig/PiExtension/Git/Registry/Audit/Discovery/Runs seam）或调用面协议解析、Checkout Git State/更新资格重建。
+`AppModel` 是 @MainActor composition root。它编排 Registry、Discovery、Identity、ManagedProjection、LegacyResidue、Git 和 Runs，发布 Skill Read Model。Registry 持有接管记录与可见性主张。HostProfile 持有宿主写入资格。ManagedProjection 持有投影写入与所有权裁决。
 
-成员清单:
-- `AppModel.swift`：公开入口含启动、刷新、全量手动检查、Update 检出候选/prepare/confirm/cancel、Project Scan Root 与来源映射创建/删除、Host 参数化 `setExposureLevel` / `reapplyVisibilityClaim` / `adoptDiskConfiguration` / `restoreConfiguration`（同时保留 Claude Code/Codex 具名 intents，Pi 也经同一恢复入口）、Pi `setPiExposureLevel` / `installOrUpdatePiExtension` / `dismissPiReloadReminder`、`clearAuditHistory(confirmed:)`、受限恢复 `requestQuit()`、审计失败详情导航解析 `skillIdentity(matchingSnapshotSourceKey:repositoryRelativePath:)`。调用面切换顺序固定为当前 Skill 与同宿主 name-key 唯一性重查 → Registry durable claim → 对应 Host adapter 局部写 → 完整重读；Claude adapter 接收当前 Installation 上下文并校验用户级与项目级完整有效事实，项目 override 遮蔽目标档位时明确失败。Registry 失败零宿主写入，配置失败保留主张并发布恢复方向；采用磁盘只删主张，恢复后保留主张并重新派生分歧。Codex `nameOnly` 由 Registry 支持矩阵 fail closed。Pi 切换顺序固定为当前 Pi Identity/名称键唯一性重查 → 扩展健康重查 → 带单槽备份的原子独占配置写 → 完整重读；文件本身为主张，不创建 Registry Claim；扩展不健康、同名冲突或配置损坏时 fail closed。Pi 恢复同样在执行点实时重查扩展健康；不健康时零配置写入并发布修复方向，健康时恢复原字节或原本缺失状态，成功后发布 reload 提示。扩展安装/升级幂等且不自动 reload，内容变化或档位写入后发布显著 reload 提示。`activeRun` 是 App 级 Check/Update 互斥唯一真相，区分 preparing / awaiting-confirmation / executing / cancelling，并在每个首次 `await` 前原子转换；只有 awaiting-confirmation 可取消。检查与更新入口共用禁用原因。更新选择当次计算且不持久化；失败/取消清空 plan 并释放互斥；两者都标记目标检出需重新检查，新的成功检查才解除；成功先保留结果再独立完整刷新。post-verify facts 只作为该次刷新的一次性证据，需与刷新时 local-only 身份/HEAD/upstream/dirty/sibling 事实一致；不写 Observation、不跨刷新保留。公开只读投影含 `readModel`、调用面主张动作错误、`piExtensionHealth` / `piReloadRequired`、Check Run 进度/汇总、冻结 `pendingUpdatePlan`、更新结果/刷新失败与 Registry 状态。Registry reset 成功后呈现 quarantine 备份路径（registryResetBackupPath，一次性可关闭）。
-- `SkillReadModel.swift`：`SkillReadModel`（目录、映射、扫描、Project Scan Root、逐来源检出卡片、目录状态短语与排序、逐 Skill/来源不明条目的同名共存组及调用面只读投影）、`NameCollisionReadModel`、`CheckoutCardReadModel`（观察与本次检查投影）、目录节点与选择解析入口。同名共存组与调用面只读投影都不改变身份、Git 状态或更新资格。
-- `RegistryResetting`：AppModel 内部 reset seam。生产只由 `AppRegistry` 实现；测试注入取消或未分类失败，穿过 `resetRegistry(confirmed:)` 验证稳定投影。
+## `AppModel.swift` 文件合同（L3）
 
-反模式: View 不绕过 AppModel 直接 IO、直接 terminate 或重建业务规则；AppModel 不解析 Host 配置/Git 输出或复制 HostProfile/Eligibility 规则；不自动重应用主张，不把分歧写入 Registry；不以多个布尔值或 Runs 内锁复制 `activeRun`；收起状态、run 瞬态、Host 配置事实与 Git Fact 不持久化；投影不反向成为第二真相；受限恢复态不制造内存 fallback。
+- `start()` 和 `rescan()` 只读检查旧残留，并且只对 Registry 已接管的 Skill 调和同步。按目标路径报告逐宿主冲突，公开本次调和写操作数。Registry 受限时阻断业务。
+- 调和前读取 Registry 锚定检出的实时 Git 事实，将规范化来源键交给 ManagedProjection。发布发现复用同一份本地 Git 事实。
+- `requestTakeover(for:initialLevel:)` 接收当前可接管的 Skill Identity。预览披露档位、专属目标和已归因个人软链接的影响。取消清空预览。确认消费当前预览，先保存 Registry v3 记录和档位，再执行接管并刷新发现。持久化失败通过 `projectionError` 呈现，逐宿主冲突通过 `projectionConflicts` 呈现。
+- 首次确认随接管记录保存预览中已核实的共享旧链接。重扫和重启复用这次确认，待冲突消除后完成替换。
+- 切档只接受已接管且上游可用的 Skill。逐宿主切档、启停和全已验证宿主切档持久化目标档位后调和同步。启用回到「按需搜索」，停用移除该宿主受管投影。Antigravity 依据 HostProfile 锁定。结果按受影响宿主报告。
+- `activeRun` 串行化 Check Run、Update Run 和调和同步。更新成功后保留结果，立即使用最新检出调和，再发布发现。post-verify 事实仅在同次刷新且仍匹配实时 Git 身份与状态时使用。更新取消或失败后，目标检出须重新检查。Git 结果与投影冲突分别呈现。
+- `uninstallLegacyPiExtension()` 委派 LegacyResidue 实时核实并卸载 Pi 独占文件，发布剩余残留或具体失败。来源映射仍只绑定用户选定的复制 Installation。
+- AppModel 同时持有 Project Scan Root、审计历史和受限恢复入口。`RegistryResetting` 由生产 `AppRegistry` 实现。重置成功发布保留的原文件路径。
 
-测试锚点: repo://ReefwardTests/AppModelTests.swift（Registry gate、requestQuit 退出 intent、Project Scan Root intent、目录状态短语/排序表、Check Run 投影与 intent 路由 smoke、取消或更新失败后 fresh 旧观察不再解锁更新；全部用构造注入的临时 Persistence 目录）；repo://ReefwardTests/AppModelCollisionTests.swift（同名异源保持独立身份并发布只读诊断）；repo://ReefwardTests/AppModelSurfaceTests.swift（调用面文件事实实时聚合与刷新）；repo://ReefwardTests/AppModelClaudeConflictTests.swift（Claude 四档与冲突解决）；repo://ReefwardTests/AppModelCodexTests.swift（Codex 三档、Unsupported、分歧解决、恢复与写失败）；repo://ReefwardTests/PiExtensionHealthTests.swift（Pi 扩展 fail-closed、安装升级、档位 intent 与 reload 提示）；repo://ReefwardTests/ReefwardTests.swift（ContentView 退出不直接 terminate）。
+## `SkillReadModel.swift` 文件合同（L3）
+
+- 目录、来源映射、逐检出卡片和同名诊断来自发现与 Git 事实。受管状态、逐宿主档位和冲突来自 Registry 与调和报告。全部宿主停用时，Registry 锚点继续保活精确上游 Skill。上游缺失或来源变化时保留受管条目与恢复入口，并锁定改档和上游阅读。
+- 阅读器以当前 `SkillDirectoryNode` 调用 `AppModel.skillFiles(for:)` 和 `readSkillFile(named:for:)`。列出 Skill 根内的 `SKILL.md` 和直接相邻的常规文本文件，返回文件名和本地路径。读取受管 Skill 时使用 Registry 锚定的上游。内容按需读取 UTF-8。缺失、非文本或无法读取时返回空列表或 `nil`。
+
+端到端验收见 repo://ReefwardTests/ControlPlaneE2ETests.swift。既有发现、映射和运行入口见 repo://ReefwardTests/AppModelTests.swift、repo://ReefwardTests/AppModelCollisionTests.swift。
