@@ -3,6 +3,7 @@
 - `ProjectionReconciling` 提供只读接管预览、确认接管和调和同步。生产入口由 `FileSystemProjectionReconciler` 实现。宿主写入范围由 HostProfile 决定，期望态来自 Registry。
 - 上游检出只读。调和只增删改本宿主的同身份受管投影和归属明确的静态索引。接管先完成投影，再移除预览中确认且仍指向同一上游的个人根软链接。
 - 按需搜索与仅手动同时生成 frontmatter 和逐技能 `agents/openai.yaml` 隔离标记。静态 `catalog.tsv` 只收录成功调和的按需搜索投影。索引元技能的名称和描述恒定。
+- `SkillIndexRow.swift` 定义 App 与内置查询工具共用的索引行。CLI 进程合同见 repo://Reefward/CLI/AGENTS.md。
 - 专属目标冲突或上游缺失时保留该目标并返回恢复指引。上游来源无法确认时保留投影和现有索引条目。文件字节、链接目标和目录成员一致时，重复调和零写入。
 - 约束见 repo://docs/adr/0012-unified-managed-projection-and-static-skill-index.md。验收入口见 repo://ReefwardTests/ManagedProjectionTests.swift。
 
