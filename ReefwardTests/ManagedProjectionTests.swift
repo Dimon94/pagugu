@@ -8,13 +8,13 @@ final class ManagedProjectionTests: XCTestCase {
     private let index = "reefward-skill-index"
 
     func testS1ReconcileLeavesUnclaimedInstallationsUntouched() throws {
-        let fixture = try fixture()
+        let fixture = try Self.fixture(for: self)
         try fixture.write("用户的技能", at: fixture.target(.claude, "manual/SKILL.md"))
         try fixture.write("来源不明", at: fixture.target(.codex, "unknown/SKILL.md"))
         try fixture.link(fixture.upstream("guide"), at: fixture.target(.pi, "user-link"))
         try fixture.write("用户的索引", at: fixture.target(.pi, "\(index)/SKILL.md"))
         let before = try fixture.snapshot(fixture.home)
-        let report = try reconciler.reconcile(desiredSkills: [], homeDirectory: fixture.home)
+        let report = try reconciler.reconcile(desiredSkills: [], indexModes: [:], homeDirectory: fixture.home)
 
         XCTAssertEqual(report.writeOperationsCount, 0)
         XCTAssertTrue(report.conflicts.isEmpty)
@@ -22,7 +22,7 @@ final class ManagedProjectionTests: XCTestCase {
     }
 
     func testS2AndS3PreviewAndConfirmSharedLinkTakeover() throws {
-        let fixture = try fixture()
+        let fixture = try Self.fixture(for: self)
         let shared = fixture.home.appendingPathComponent(".agents/skills/guide")
         let personal = fixture.target(.codex, "guide")
         let project = fixture.dir.appendingPathComponent("project/.agents/skills/guide")
@@ -50,7 +50,7 @@ final class ManagedProjectionTests: XCTestCase {
         let desired = fixture.desired("guide", levels: preview.targetLevelsByHost.merging(
             [.antigravity: .indexed], uniquingKeysWith: { current, _ in current }
         ))
-        let report = try reconciler.executeTakeover(preview: preview, desiredSkills: [desired], homeDirectory: fixture.home)
+        let report = try reconciler.executeTakeover(preview: preview, desiredSkills: [desired], indexModes: [:], homeDirectory: fixture.home)
 
         XCTAssertTrue(report.conflicts.isEmpty)
         XCTAssertGreaterThan(report.writeOperationsCount, 0)
@@ -80,12 +80,12 @@ final class ManagedProjectionTests: XCTestCase {
     }
 
     func testS4ExposureSwitchesKeepIndexFixedAndSecondReconcileMakesNoWrites() throws {
-        let fixture = try fixture()
+        let fixture = try Self.fixture(for: self)
         try fixture.writeSkill("alpha", description: "第二个技能", body: "第二个正文")
         let upstreamBefore = try fixture.snapshot(fixture.checkout)
         let alpha = fixture.desired("alpha")
         let initial = try reconciler.reconcile(
-            desiredSkills: [fixture.desired("guide"), alpha], homeDirectory: fixture.home
+            desiredSkills: [fixture.desired("guide"), alpha], indexModes: [:], homeDirectory: fixture.home
         )
         XCTAssertTrue(initial.conflicts.isEmpty)
         let indexSkillPath = fixture.target(.codex, "\(index)/SKILL.md")
@@ -95,7 +95,7 @@ final class ManagedProjectionTests: XCTestCase {
         XCTAssertEqual(catalogBefore.split(separator: "\n").map { $0.split(separator: "\t")[0] }, ["name", "alpha", "guide"])
 
         let mixed = fixture.desired("guide", levels: [.codex: .direct, .claude: .manualOnly, .pi: .disabled])
-        let switched = try reconciler.reconcile(desiredSkills: [mixed, alpha], homeDirectory: fixture.home)
+        let switched = try reconciler.reconcile(desiredSkills: [mixed, alpha], indexModes: [:], homeDirectory: fixture.home)
 
         XCTAssertTrue(switched.conflicts.isEmpty)
         XCTAssertFalse(try fixture.text(fixture.target(.codex, "guide/SKILL.md")).contains("disable-model-invocation:"))
@@ -109,14 +109,14 @@ final class ManagedProjectionTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: indexSkillPath), indexSkillBefore)
 
         let manual = fixture.desired("guide", levels: [.claude: .manualOnly, .codex: .manualOnly, .pi: .manualOnly])
-        let first = try reconciler.reconcile(desiredSkills: [manual], homeDirectory: fixture.home)
+        let first = try reconciler.reconcile(desiredSkills: [manual], indexModes: [:], homeDirectory: fixture.home)
         XCTAssertTrue(first.conflicts.isEmpty)
         for host in Fixture.hosts {
             try assertIsolated(fixture, host: host)
             XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.target(host, index).path))
         }
         let homeBefore = try fixture.snapshot(fixture.home)
-        let second = try reconciler.reconcile(desiredSkills: [manual], homeDirectory: fixture.home)
+        let second = try reconciler.reconcile(desiredSkills: [manual], indexModes: [:], homeDirectory: fixture.home)
         XCTAssertEqual(second.writeOperationsCount, 0)
         XCTAssertTrue(second.conflicts.isEmpty)
         XCTAssertEqual(try fixture.snapshot(fixture.home), homeBefore)
@@ -124,9 +124,9 @@ final class ManagedProjectionTests: XCTestCase {
     }
 
     func testS5UpstreamChangesRefreshBodyLinksAndCatalog() throws {
-        let fixture = try fixture()
+        let fixture = try Self.fixture(for: self)
         let desired = [fixture.desired("guide")]
-        _ = try reconciler.reconcile(desiredSkills: desired, homeDirectory: fixture.home)
+        _ = try reconciler.reconcile(desiredSkills: desired, indexModes: [:], homeDirectory: fixture.home)
         try fixture.write("""
             ---
             name: "guide"
@@ -141,7 +141,7 @@ final class ManagedProjectionTests: XCTestCase {
         try FileManager.default.removeItem(at: fixture.upstream("guide/resources"))
         try fixture.write("资源目录更名", at: fixture.upstream("guide/Resources/reference.txt"))
         let upstreamBefore = try fixture.snapshot(fixture.checkout)
-        let report = try reconciler.reconcile(desiredSkills: desired, homeDirectory: fixture.home)
+        let report = try reconciler.reconcile(desiredSkills: desired, indexModes: [:], homeDirectory: fixture.home)
 
         XCTAssertTrue(report.conflicts.isEmpty)
         XCTAssertGreaterThan(report.writeOperationsCount, 0)
@@ -155,11 +155,11 @@ final class ManagedProjectionTests: XCTestCase {
             XCTAssertTrue(try fixture.text(fixture.target(host, "\(index)/catalog.tsv")).contains("guide\t更新后的 描述 续行\t"))
         }
         XCTAssertEqual(try fixture.snapshot(fixture.checkout), upstreamBefore)
-        XCTAssertEqual(try reconciler.reconcile(desiredSkills: desired, homeDirectory: fixture.home).writeOperationsCount, 0)
+        XCTAssertEqual(try reconciler.reconcile(desiredSkills: desired, indexModes: [:], homeDirectory: fixture.home).writeOperationsCount, 0)
     }
 
     func testS6TakeoverAndReconcilePreserveUserDirectoryAndRecoverAfterConflict() throws {
-        let fixture = try fixture()
+        let fixture = try Self.fixture(for: self)
         let occupied = fixture.target(.codex, "guide")
         try fixture.write("用户的技能", at: occupied.appendingPathComponent("SKILL.md"))
         let original = try fixture.snapshot(occupied)
@@ -171,8 +171,8 @@ final class ManagedProjectionTests: XCTestCase {
             entry: fixture.entry("guide", links: [shared, retargeted]), existingClaims: [], homeDirectory: fixture.home
         )
         let desired = fixture.desired("guide", confirmedSharedLinks: preview.confirmedSharedLinks)
-        let takeover = try reconciler.executeTakeover(preview: preview, desiredSkills: [desired], homeDirectory: fixture.home)
-        let repeatReport = try reconciler.reconcile(desiredSkills: [desired], homeDirectory: fixture.home)
+        let takeover = try reconciler.executeTakeover(preview: preview, desiredSkills: [desired], indexModes: [:], homeDirectory: fixture.home)
+        let repeatReport = try reconciler.reconcile(desiredSkills: [desired], indexModes: [:], homeDirectory: fixture.home)
         let expected = HostProjectionConflict(
             skillIdentity: desired.identity, host: .codex, targetPath: occupied.path, reason: .unmanagedTargetExists
         )
@@ -189,7 +189,7 @@ final class ManagedProjectionTests: XCTestCase {
         try FileManager.default.removeItem(at: retargeted)
         try fixture.link(fixture.upstream("guide/resources"), at: retargeted)
         try FileManager.default.removeItem(at: occupied)
-        let recovery = try reconciler.reconcile(desiredSkills: [desired], homeDirectory: fixture.home)
+        let recovery = try reconciler.reconcile(desiredSkills: [desired], indexModes: [:], homeDirectory: fixture.home)
         XCTAssertTrue(recovery.conflicts.isEmpty)
         try assertIsolated(fixture, host: .codex)
         XCTAssertFalse(FileManager.default.fileExists(atPath: shared.path))
@@ -197,16 +197,16 @@ final class ManagedProjectionTests: XCTestCase {
     }
 
     func testS6MissingUpstreamPreservesProjectionAndForeignIdentityBlocksDeletion() throws {
-        let fixture = try fixture()
+        let fixture = try Self.fixture(for: self)
         let guide = fixture.desired("guide")
-        _ = try reconciler.reconcile(desiredSkills: [guide], homeDirectory: fixture.home)
+        _ = try reconciler.reconcile(desiredSkills: [guide], indexModes: [:], homeDirectory: fixture.home)
         let existing = fixture.target(.codex, "guide")
         let before = try fixture.snapshot(existing)
         let moved = fixture.dir.appendingPathComponent("moved-checkout")
         try FileManager.default.moveItem(at: fixture.checkout, to: moved)
 
         let disabled = fixture.desired("guide", levels: [.codex: .disabled])
-        let missing = try reconciler.reconcile(desiredSkills: [disabled], homeDirectory: fixture.home)
+        let missing = try reconciler.reconcile(desiredSkills: [disabled], indexModes: [:], homeDirectory: fixture.home)
         XCTAssertEqual(missing.conflicts.map(\.reason), [.upstreamMissing])
         XCTAssertEqual(missing.conflicts.map(\.targetPath), [existing.path])
         XCTAssertEqual(try fixture.snapshot(existing), before)
@@ -214,16 +214,16 @@ final class ManagedProjectionTests: XCTestCase {
         try FileManager.default.moveItem(at: moved, to: fixture.checkout)
         try fixture.writeSkill("alpha", description: "另一个技能", body: "另一个正文")
         let other = fixture.desired("alpha", slug: "guide", levels: [.codex: .disabled])
-        let blocked = try reconciler.reconcile(desiredSkills: [other], homeDirectory: fixture.home)
+        let blocked = try reconciler.reconcile(desiredSkills: [other], indexModes: [:], homeDirectory: fixture.home)
         XCTAssertEqual(blocked.conflicts.map(\.reason), [.foreignManagedIdentity])
         XCTAssertEqual(try fixture.snapshot(existing), before)
-        let recovered = try reconciler.reconcile(desiredSkills: [disabled], homeDirectory: fixture.home)
+        let recovered = try reconciler.reconcile(desiredSkills: [disabled], indexModes: [:], homeDirectory: fixture.home)
         XCTAssertTrue(recovered.conflicts.isEmpty)
         XCTAssertFalse(FileManager.default.fileExists(atPath: existing.path))
     }
 
     func testS7UnattributedCopyCannotBePreviewedOrOverwritten() throws {
-        let fixture = try fixture()
+        let fixture = try Self.fixture(for: self)
         let copy = fixture.target(.codex, "guide")
         try FileManager.default.createDirectory(at: copy.deletingLastPathComponent(), withIntermediateDirectories: true)
         try FileManager.default.copyItem(at: fixture.upstream("guide"), to: copy)
@@ -234,13 +234,13 @@ final class ManagedProjectionTests: XCTestCase {
         )
 
         XCTAssertThrowsError(try reconciler.previewTakeover(entry: unattributed, existingClaims: [], homeDirectory: fixture.home))
-        let report = try reconciler.reconcile(desiredSkills: [fixture.desired("guide")], homeDirectory: fixture.home)
+        let report = try reconciler.reconcile(desiredSkills: [fixture.desired("guide")], indexModes: [:], homeDirectory: fixture.home)
         XCTAssertEqual(report.conflicts.map(\.reason), [.unmanagedTargetExists])
         XCTAssertEqual(try fixture.snapshot(copy), before)
     }
 
     func testTakeoverRevalidatesLinksAndHonorsExistingClaims() throws {
-        let fixture = try fixture()
+        let fixture = try Self.fixture(for: self)
         try fixture.writeSkill("other", description: "其他技能", body: "其他正文")
         let shared = fixture.home.appendingPathComponent(".agents/skills/guide")
         let personal = fixture.target(.codex, "guide")
@@ -260,7 +260,7 @@ final class ManagedProjectionTests: XCTestCase {
         }
 
         let report = try reconciler.executeTakeover(
-            preview: preview, desiredSkills: [fixture.desired("guide", levels: preview.targetLevelsByHost)], homeDirectory: fixture.home
+            preview: preview, desiredSkills: [fixture.desired("guide", levels: preview.targetLevelsByHost)], indexModes: [:], homeDirectory: fixture.home
         )
         XCTAssertEqual(report.conflicts.map(\.reason), [.unmanagedTargetExists])
         XCTAssertEqual(report.conflicts.map(\.targetPath), [personal.path])
@@ -270,12 +270,12 @@ final class ManagedProjectionTests: XCTestCase {
     }
 
     func testAliasedVerifiedRootAndEscapingSlugCannotWriteUpstream() throws {
-        let fixture = try fixture()
+        let fixture = try Self.fixture(for: self)
         try fixture.link(fixture.checkout, at: fixture.target(.codex, "unused").deletingLastPathComponent())
         let before = try fixture.snapshot(fixture.checkout)
         let desired = fixture.desired("guide", levels: [.codex: .indexed])
         let badSlug = fixture.desired("guide", slug: "../guide", levels: [.pi: .indexed])
-        let report = try reconciler.reconcile(desiredSkills: [desired, badSlug], homeDirectory: fixture.home)
+        let report = try reconciler.reconcile(desiredSkills: [desired, badSlug], indexModes: [:], homeDirectory: fixture.home)
 
         XCTAssertEqual(report.conflicts.map(\.reason), [.unmanagedTargetExists, .invalidSlug])
         XCTAssertEqual(report.writeOperationsCount, 0)
@@ -289,10 +289,10 @@ final class ManagedProjectionTests: XCTestCase {
         XCTAssertEqual(try fixture.text(fixture.target(host, "guide/agents/openai.yaml")), "policy:\n  allow_implicit_invocation: false\n")
     }
 
-    private func fixture() throws -> Fixture {
+    static func fixture(for test: XCTestCase) throws -> Fixture {
         let dir = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        addTeardownBlock { try FileManager.default.removeItem(at: dir) }
+        test.addTeardownBlock { try FileManager.default.removeItem(at: dir) }
         let fixture = Fixture(dir: dir)
         try FileManager.default.createDirectory(at: fixture.checkout, withIntermediateDirectories: false)
         let git = Process()
@@ -309,7 +309,7 @@ final class ManagedProjectionTests: XCTestCase {
         return fixture
     }
 
-    private struct Fixture {
+    struct Fixture {
         static let hosts: [AgentHost] = [.claude, .codex, .pi]
 
         let dir: URL

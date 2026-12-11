@@ -437,10 +437,10 @@ final class AppModel: ObservableObject {
             let report: ReconciliationReport
             switch refresh {
             case .reconcile:
-                report = try projectionReconciler.reconcile(desiredSkills: desired, homeDirectory: homeDirectory)
+                report = try projectionReconciler.reconcile(desiredSkills: desired, indexModes: [:], homeDirectory: homeDirectory)
             case .takeover(let preview):
                 report = try projectionReconciler.executeTakeover(
-                    preview: preview, desiredSkills: desired, homeDirectory: homeDirectory
+                    preview: preview, desiredSkills: desired, indexModes: [:], homeDirectory: homeDirectory
                 )
             }
             projectionConflicts = report.conflicts

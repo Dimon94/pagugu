@@ -42,8 +42,11 @@
 		9B97CCAACAD38E990F2D1F9B /* MenuBarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 43D0B6AA900E68DA4F58B8C3 /* MenuBarView.swift */; };
 		CDE08E3A518542BEA51C0A66 /* DesignTokens.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0EE47A618DB4F209DF3EA72 /* DesignTokens.swift */; };
 		BC4D31A5D738A9E6AAAB55E0 /* AppIdentity.swift in Sources */ = {isa = PBXBuildFile; fileRef = ADA80321424BDF5F1BDE07CA /* AppIdentity.swift */; };
+		D81000000000000000000001 /* ProjectionDisk.swift in Sources */ = {isa = PBXBuildFile; fileRef = D81000000000000000000002 /* ProjectionDisk.swift */; };
+		D81000000000000000000003 /* SkillIndex.swift in Sources */ = {isa = PBXBuildFile; fileRef = D81000000000000000000004 /* SkillIndex.swift */; };
 		D57000000000000000000001 /* ManagedProjection.swift in Sources */ = {isa = PBXBuildFile; fileRef = D57000000000000000000002 /* ManagedProjection.swift */; };
 		D57000000000000000000003 /* LegacyResidue.swift in Sources */ = {isa = PBXBuildFile; fileRef = D57000000000000000000004 /* LegacyResidue.swift */; };
+		D81000000000000000000005 /* SkillIndexProjectionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D81000000000000000000006 /* SkillIndexProjectionTests.swift */; };
 		D57000000000000000000005 /* ManagedProjectionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D57000000000000000000006 /* ManagedProjectionTests.swift */; };
 		D57000000000000000000007 /* LegacyResidueTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D57000000000000000000008 /* LegacyResidueTests.swift */; };
 		D57000000000000000000009 /* RegistryV3Tests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5700000000000000000000A /* RegistryV3Tests.swift */; };
@@ -132,8 +135,11 @@
 		C4E55B78FCEBA348B72F43A4 /* ReefwardTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ReefwardTests.swift; sourceTree = "<group>"; };
 		EB276212EDA4A0A7BA4C448F /* Reefward.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Reefward.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		EE34382C914BCF5B40B37632 /* Cocoa.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Cocoa.framework; path = Platforms/MacOSX.platform/Developer/SDKs/MacOSX10.15.sdk/System/Library/Frameworks/Cocoa.framework; sourceTree = DEVELOPER_DIR; };
+		D81000000000000000000002 /* ProjectionDisk.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ProjectionDisk.swift; path = ManagedProjection/ProjectionDisk.swift; sourceTree = "<group>"; };
+		D81000000000000000000004 /* SkillIndex.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SkillIndex.swift; path = ManagedProjection/SkillIndex.swift; sourceTree = "<group>"; };
 		D57000000000000000000002 /* ManagedProjection.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ManagedProjection.swift; path = ManagedProjection/ManagedProjection.swift; sourceTree = "<group>"; };
 		D57000000000000000000004 /* LegacyResidue.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = LegacyResidue.swift; path = LegacyResidue/LegacyResidue.swift; sourceTree = "<group>"; };
+		D81000000000000000000006 /* SkillIndexProjectionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SkillIndexProjectionTests.swift; sourceTree = "<group>"; };
 		D57000000000000000000006 /* ManagedProjectionTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ManagedProjectionTests.swift; sourceTree = "<group>"; };
 		D57000000000000000000008 /* LegacyResidueTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LegacyResidueTests.swift; sourceTree = "<group>"; };
 		D5700000000000000000000A /* RegistryV3Tests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = RegistryV3Tests.swift; sourceTree = "<group>"; };
@@ -218,6 +224,8 @@
 				D15A00000000000000000022 /* SkillDiscovery.swift */,
 				D15A00000000000000000032 /* HostProfile.swift */,
 				D57000000000000000000002 /* ManagedProjection.swift */,
+				D81000000000000000000004 /* SkillIndex.swift */,
+				D81000000000000000000002 /* ProjectionDisk.swift */,
 				D80000000000000000000004 /* SkillIndexRow.swift */,
 				D80000000000000000000002 /* SkillSearch.swift */,
 				D57000000000000000000004 /* LegacyResidue.swift */,
@@ -249,6 +257,7 @@
 				C4E55B78FCEBA348B72F43A4 /* ReefwardTests.swift */,
 				D17000000000000000000002 /* PersistenceTests.swift */,
 				D57000000000000000000006 /* ManagedProjectionTests.swift */,
+				D81000000000000000000006 /* SkillIndexProjectionTests.swift */,
 				D57000000000000000000008 /* LegacyResidueTests.swift */,
 				D5700000000000000000000A /* RegistryV3Tests.swift */,
 				D5700000000000000000000C /* ControlPlaneE2ETests.swift */,
@@ -388,6 +397,8 @@
 				D15A00000000000000000021 /* SkillDiscovery.swift in Sources */,
 				D15A00000000000000000031 /* HostProfile.swift in Sources */,
 				D57000000000000000000001 /* ManagedProjection.swift in Sources */,
+				D81000000000000000000003 /* SkillIndex.swift in Sources */,
+				D81000000000000000000001 /* ProjectionDisk.swift in Sources */,
 				D80000000000000000000003 /* SkillIndexRow.swift in Sources */,
 				D57000000000000000000003 /* LegacyResidue.swift in Sources */,
 				D51000000000000000000005 /* NameCollision.swift in Sources */,
@@ -408,6 +419,7 @@
 				2F2190FFC541C404FC060850 /* ReefwardTests.swift in Sources */,
 				D17000000000000000000001 /* PersistenceTests.swift in Sources */,
 				D57000000000000000000005 /* ManagedProjectionTests.swift in Sources */,
+				D81000000000000000000005 /* SkillIndexProjectionTests.swift in Sources */,
 				D57000000000000000000007 /* LegacyResidueTests.swift in Sources */,
 				D57000000000000000000009 /* RegistryV3Tests.swift in Sources */,
 				D5700000000000000000000B /* ControlPlaneE2ETests.swift in Sources */,
