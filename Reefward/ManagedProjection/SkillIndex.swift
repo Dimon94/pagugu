@@ -10,6 +10,7 @@ extension SkillIndexMode {
 }
 
 enum SkillIndexIssue: LocalizedError, Equatable, Sendable {
+    case missingDirectory
     case unmanagedTarget
     case foreignTarget
     case invalidEntry
@@ -23,6 +24,7 @@ enum SkillIndexIssue: LocalizedError, Equatable, Sendable {
 
     var errorDescription: String? {
         switch self {
+        case .missingDirectory: "此宿主缺少技能索引目录。"
         case .unmanagedTarget: "技能索引路径已有用户安装。"
         case .foreignTarget: "技能索引路径属于其他受管产物。"
         case .invalidEntry: "技能索引的 SKILL.md 缺失或内容无效。"
@@ -38,6 +40,7 @@ enum SkillIndexIssue: LocalizedError, Equatable, Sendable {
 
     var recoverySuggestion: String {
         switch self {
+        case .missingDirectory: "按所选模式修复此宿主的技能索引。"
         case .inspectionFailed: "检查宿主索引目录的读取权限后重试。"
         case .unmanagedTarget, .foreignTarget: "处理技能索引路径的冲突后重试同步。"
         case .helperMissing, .helperNotExecutable: "恢复完整的 Reefward.app 后修复索引，或切回静态索引。"
@@ -109,13 +112,18 @@ struct SkillIndexArtifact {
         return tokens(for: name.count + 1 + description.count)
     }
 
+    static func canRepresentPath(_ path: String) -> Bool {
+        SkillIndexRow.isSingleLineAbsolutePath(path) && !path.contains("\t")
+    }
+
     static func encode(_ rows: [SkillIndexRow], as mode: SkillIndexMode) throws -> Data {
         switch mode {
         case .catalog:
             let lines = rows.map { row in
-                [row.name, row.description, row.skill_md_path].map {
+                let metadata = [row.name, row.description].map {
                     $0.components(separatedBy: CharacterSet.newlines.union(CharacterSet(charactersIn: "\t"))).joined(separator: " ")
-                }.joined(separator: "\t") + "\n"
+                }
+                return (metadata + [row.skill_md_path]).joined(separator: "\t") + "\n"
             }
             return Data((columns + "\n" + lines.joined()).utf8)
         case .cliTop5:

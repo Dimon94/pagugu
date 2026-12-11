@@ -9,11 +9,12 @@
 
 - `ManagedProjection.swift` 定义接管、调和和检查入口及冲突报告。调和、确认接管都接收 `[AgentHost: SkillIndexMode]`，缺省的宿主项使用 `.catalog`。诊断动作以 `limitingTo` 限定目标专属根，其余宿主和共享旧链接留给完整调和。
 - `ProjectionDisk.swift` 按目标标记和实际上游来源键裁决写入。同路径接管复核旧链接后原子交换。共享根只移除已确认且身份未变的旧链接。索引移除仅作用于当前宿主拥有的目录。相同文件字节、链接目标和目录成员对应零写入。
-- `SkillIndex.swift` 生成固定元技能名称与描述，按模式写出三列 `catalog.tsv` 或 `index.json`。诊断返回所选模式与磁盘实际模式、状态、CLI 健康、条数及分层估算。解析失败的数值为未知，索引目录未生成时为零。
+- `SkillIndex.swift` 生成固定元技能名称与描述，按模式写出三列 `catalog.tsv` 或 `index.json`，原样写入合格的技能路径。诊断返回所选模式与磁盘实际模式、状态、CLI 健康、条数及分层估算。
 - `SkillIndexRow.swift` 定义 App 与内置查询工具共用的索引行。CLI 进程合同见 repo://Reefward/CLI/AGENTS.md。
 
 ## 索引合同（L4–L6）
 
-- `inspectIndex(for:requested:homeDirectory:)` 只检查 Home 内本宿主的索引、入口与当前 App 的 helper。索引故障经 `SkillIndexHealth.state` 返回，文件系统阻止归属检查时抛出错误。
+- 不能原样写入两种格式的技能路径只触发该技能的冲突。其余合格行照常生成。
+- `inspectIndex(for:requested:expectsIndex:homeDirectory:)` 只检查 Home 内本宿主的索引、入口与当前 App 的 helper。缺失索引目录且仍有已接管的按需主张时，返回不可用及修复说明，条数和预算为未知。缺失目录且无此类主张时，返回未生成和零。文件系统阻止归属检查时抛出错误。
 - 预算采用字符数除以 4 后向上取整。L1 计固定名称、一个换行和描述。L2 计入口正文与静态表，或 CLI 最长的五条路径及行末换行。命中技能正文另计。
-- CLI 的 `search` 链接由索引调和写入。helper 缺失或不可执行时，调和报告 `.indexUnavailable`，诊断保留可读的数据事实。恢复 App 后用原模式调和即可修复。明确选择 `.catalog` 后通过同一入口生成静态表。
+- CLI 的 `search` 链接由索引调和写入。链接缺失时，诊断保留可读的条数和 L1，L2 为未知。helper 缺失或不可执行时，调和报告 `.indexUnavailable`，诊断保留可读的数据事实。恢复 App 后用原模式调和即可修复。明确选择 `.catalog` 后通过同一入口生成静态表。

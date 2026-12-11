@@ -183,9 +183,10 @@ struct ProjectionDisk {
         entries[ManagedOwnershipMarker.fileName] = try markerFile(marker)
         try install(entries, at: target, owner: marker, replacingLinkTo: confirmedUpstream)
         guard level == .indexed else { return nil }
+        let path = target.appendingPathComponent("SKILL.md").path
+        guard SkillIndexArtifact.canRepresentPath(path) else { throw Blocked(reason: .invalidIndexPath) }
         return SkillIndexRow(
-            name: markdown.name ?? skill.directorySlug, description: markdown.description,
-            skill_md_path: target.appendingPathComponent("SKILL.md").path
+            name: markdown.name ?? skill.directorySlug, description: markdown.description, skill_md_path: path
         )
     }
 
@@ -200,9 +201,10 @@ struct ProjectionDisk {
             let root = target.deletingLastPathComponent()
             let slugsByPath = try Dictionary(blocked.compactMap { skill -> (String, String)? in
                 let projection = root.appendingPathComponent(skill.directorySlug)
-                guard let actual = try readMarker(at: projection),
+                let path = projection.appendingPathComponent("SKILL.md").path
+                guard SkillIndexArtifact.canRepresentPath(path), let actual = try readMarker(at: projection),
                       Self.matches(actual, expected: Self.marker(host: host, skill: skill)) else { return nil }
-                return (projection.appendingPathComponent("SKILL.md").path, skill.directorySlug)
+                return (path, skill.directorySlug)
             }, uniquingKeysWith: { first, _ in first })
             if !slugsByPath.isEmpty, let actual = try existingIndexMode(at: target) {
                 for row in try indexData(at: target, mode: actual).rows {
@@ -233,7 +235,9 @@ struct ProjectionDisk {
         return (rows.count, issue)
     }
 
-    func inspectIndex(for host: AgentHost, requested: SkillIndexMode, bundle: Bundle) throws -> SkillIndexHealth {
+    func inspectIndex(
+        for host: AgentHost, requested: SkillIndexMode, expectsIndex: Bool, bundle: Bundle
+    ) throws -> SkillIndexHealth {
         guard let root = roots[host] else {
             let status = HostProfiles.all.first { $0.host == host }!.verificationStatus
             guard case .unverified(let lockReason) = status else { preconditionFailure("宿主写入根缺失") }
@@ -243,6 +247,12 @@ struct ProjectionDisk {
         do {
             try checkDirectoryPath(root)
             guard try itemType(target) != nil else {
+                if expectsIndex {
+                    return SkillIndexHealth(
+                        requestedMode: requested, state: .unavailable(.missingDirectory),
+                        cliStatus: requested == .catalog ? .notNeeded : .unavailable
+                    )
+                }
                 return SkillIndexHealth(
                     requestedMode: requested, state: .notGenerated,
                     cliStatus: requested == .catalog ? .notNeeded : .notGenerated,
@@ -287,7 +297,7 @@ struct ProjectionDisk {
             requestedMode: requested, actualMode: actual, state: issue.map { .unavailable($0) } ?? .ready,
             cliStatus: cliStatus, indexedCount: content?.rows.count,
             l1EstimatedTokens: SkillIndexArtifact.l1Estimate(for: entry),
-            l2EstimatedTokens: entryMatches ? content?.l2Estimate : nil
+            l2EstimatedTokens: entryMatches && cliIssue != .searchLinkMissing ? content?.l2Estimate : nil
         )
     }
 

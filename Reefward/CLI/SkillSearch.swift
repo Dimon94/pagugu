@@ -11,8 +11,15 @@ enum SkillSearch {
 
         let rows: [SkillIndexRow]
         do {
-            let index = URL(fileURLWithPath: "index.json", isDirectory: false)
-            rows = try JSONDecoder().decode([SkillIndexRow].self, from: Data(contentsOf: index))
+            let descriptor = open("index.json", O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
+            guard descriptor >= 0 else { throw CocoaError(.fileReadUnknown) }
+            defer { close(descriptor) }
+            var metadata = stat()
+            guard fstat(descriptor, &metadata) == 0, metadata.st_mode & S_IFMT == S_IFREG else {
+                throw CocoaError(.fileReadUnknown)
+            }
+            let file = FileHandle(fileDescriptor: descriptor)
+            rows = try JSONDecoder().decode([SkillIndexRow].self, from: file.readToEnd() ?? Data())
         } catch {
             fail("无法读取或解析当前目录的 index.json。请在 Reefward 中重新生成此宿主的技能索引。", status: 1)
         }

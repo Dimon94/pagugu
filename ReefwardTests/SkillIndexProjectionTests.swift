@@ -137,6 +137,36 @@ final class SkillIndexProjectionTests: XCTestCase {
         add(evidence)
     }
 
+    func testReconcileExcludesUnrepresentablePathWithoutLosingOtherRows() throws {
+        let fixture = try ManagedProjectionTests.fixture(for: self)
+        let slug = "line\nbreak"
+        try fixture.writeSkill(slug, description: "无效路径", body: "正文")
+        let invalid = fixture.desired(slug, levels: [.codex: .indexed])
+        let guide = fixture.desired("guide", levels: [.codex: .indexed])
+        let guidePath = fixture.target(.codex, "guide/SKILL.md")
+        let conflict = HostProjectionConflict(
+            skillIdentity: invalid.identity, host: .codex, targetPath: fixture.target(.codex, slug).path,
+            reason: .invalidIndexPath
+        )
+        let directory = index(.codex, in: fixture)
+        let upstream = try fixture.snapshot(fixture.checkout)
+
+        let catalog = try reconcile([invalid, guide], in: fixture)
+        XCTAssertEqual(catalog.conflicts, [conflict])
+        XCTAssertEqual(catalog.indexedCountByHost[.codex], 1)
+        let rows = try fixture.text(directory.appendingPathComponent("catalog.tsv")).split(separator: "\n")
+        XCTAssertEqual(rows.dropFirst().map(String.init), ["guide\t检索指南\t" + guidePath.path])
+
+        let generated = try reconcile([invalid, guide], modes: cli, in: fixture)
+        XCTAssertEqual(generated.conflicts, [conflict])
+        XCTAssertEqual(generated.indexedCountByHost[.codex], 1)
+        let result = try search("guide", at: directory)
+        XCTAssertEqual(result.status, 0)
+        XCTAssertEqual(result.stdout, guidePath.path + "\n")
+        XCTAssertEqual(result.stderr, "")
+        XCTAssertEqual(try fixture.snapshot(fixture.checkout), upstream)
+    }
+
     func testS4ReadOnlyFaultsAndRepairOrExplicitRollback() throws {
         let fixture = try ManagedProjectionTests.fixture(for: self)
         let copy = try copyApp(in: fixture)
@@ -145,6 +175,7 @@ final class SkillIndexProjectionTests: XCTestCase {
         let directory = index(.codex, in: fixture)
         _ = try disk.reconcile(desiredSkills: desired, indexModes: cli, homeDirectory: fixture.home)
         let helperBytes = try Data(contentsOf: copy.helper)
+        let ready = try disk.inspectIndex(for: .codex, requested: .cliTop5, expectsIndex: true, homeDirectory: fixture.home)
 
         let issues: [SkillIndexIssue] = [.searchLinkMissing, .searchLinkMismatch, .helperNotExecutable, .invalidData(.cliTop5)]
         for issue in issues {
@@ -165,13 +196,16 @@ final class SkillIndexProjectionTests: XCTestCase {
                 XCTAssertTrue(broken.stderr.contains("index.json"))
             }
             let before = try fixture.snapshot(fixture.home)
-            let health = try disk.inspectIndex(for: .codex, requested: .cliTop5, homeDirectory: fixture.home)
+            let health = try disk.inspectIndex(for: .codex, requested: .cliTop5, expectsIndex: true, homeDirectory: fixture.home)
             XCTAssertEqual(health.actualMode, .cliTop5)
             XCTAssertEqual(health.state, .unavailable(issue))
             XCTAssertEqual(health.cliStatus, .unavailable)
             XCTAssertEqual(health.indexedCount, issue == .invalidData(.cliTop5) ? nil : 1)
-            XCTAssertNotNil(health.l1EstimatedTokens)
-            XCTAssertEqual(health.l2EstimatedTokens == nil, issue == .invalidData(.cliTop5))
+            XCTAssertNotNil(ready.l1EstimatedTokens)
+            XCTAssertNotNil(ready.l2EstimatedTokens)
+            XCTAssertEqual(health.l1EstimatedTokens, ready.l1EstimatedTokens)
+            let unknownL2 = issue == .invalidData(.cliTop5) || issue == .searchLinkMissing
+            XCTAssertEqual(health.l2EstimatedTokens, unknownL2 ? nil : ready.l2EstimatedTokens)
             XCTAssertFalse(issue.recoverySuggestion.isEmpty)
             XCTAssertEqual(try fixture.snapshot(fixture.home), before)
             XCTAssertEqual(try Data(contentsOf: copy.helper), helperBytes)
@@ -183,12 +217,16 @@ final class SkillIndexProjectionTests: XCTestCase {
                 try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: copy.helper.path)
             }
             XCTAssertTrue(try disk.reconcile(desiredSkills: desired, indexModes: cli, homeDirectory: fixture.home).conflicts.isEmpty)
-            XCTAssertEqual(try disk.inspectIndex(for: .codex, requested: .cliTop5, homeDirectory: fixture.home).state, .ready)
+            XCTAssertEqual(
+                try disk.inspectIndex(for: .codex, requested: .cliTop5, expectsIndex: true, homeDirectory: fixture.home), ready
+            )
             XCTAssertEqual(try search("guide", at: directory).stdout, fixture.target(.codex, "guide/SKILL.md").path + "\n")
         }
         try fm.removeItem(at: directory.appendingPathComponent("search"))
         XCTAssertTrue(try disk.reconcile(desiredSkills: desired, indexModes: [:], homeDirectory: fixture.home).conflicts.isEmpty)
-        XCTAssertEqual(try disk.inspectIndex(for: .codex, requested: .catalog, homeDirectory: fixture.home).state, .ready)
+        XCTAssertEqual(
+            try disk.inspectIndex(for: .codex, requested: .catalog, expectsIndex: true, homeDirectory: fixture.home).state, .ready
+        )
         XCTAssertTrue(try fixture.text(directory.appendingPathComponent("catalog.tsv")).contains("guide\t检索指南\t"))
     }
 
@@ -204,7 +242,7 @@ final class SkillIndexProjectionTests: XCTestCase {
         for _ in 0..<2 {
             let report = try disk.reconcile(desiredSkills: desired, indexModes: cli, homeDirectory: fixture.home)
             XCTAssertEqual(report.conflicts.map(\.reason), [.indexUnavailable(.helperMissing)])
-            XCTAssertEqual(try disk.inspectIndex(for: .codex, requested: .cliTop5, homeDirectory: fixture.home).state,
+            XCTAssertEqual(try disk.inspectIndex(for: .codex, requested: .cliTop5, expectsIndex: true, homeDirectory: fixture.home).state,
                            .unavailable(.helperMissing))
         }
         try fm.moveItem(at: parked, to: copy.helper)
@@ -217,7 +255,7 @@ final class SkillIndexProjectionTests: XCTestCase {
         let rollback = try disk.reconcile(desiredSkills: desired, indexModes: [:], homeDirectory: fixture.home)
         XCTAssertEqual(rollback.conflicts.map(\.reason), [.foreignManagedIdentity])
         XCTAssertEqual(rollback.writeOperationsCount, 0)
-        let health = try disk.inspectIndex(for: .codex, requested: .catalog, homeDirectory: fixture.home)
+        let health = try disk.inspectIndex(for: .codex, requested: .catalog, expectsIndex: true, homeDirectory: fixture.home)
         XCTAssertEqual(health.requestedMode, .catalog)
         XCTAssertNil(health.actualMode)
         XCTAssertNil(health.indexedCount)
@@ -274,13 +312,15 @@ final class SkillIndexProjectionTests: XCTestCase {
         let manual = fixture.desired("guide", levels: [.codex: .manualOnly])
         XCTAssertEqual(try reconcile([manual], modes: cli, in: fixture).indexedCountByHost[.codex], 0)
         XCTAssertFalse(fm.fileExists(atPath: directory.path))
-        let empty = try inspect(.cliTop5, in: fixture)
+        let empty = try inspect(.cliTop5, expectsIndex: false, in: fixture)
         XCTAssertEqual(empty.state, .notGenerated)
         XCTAssertNil(empty.actualMode)
         XCTAssertEqual(empty.indexedCount, 0)
         XCTAssertEqual(empty.l1EstimatedTokens, 0)
         XCTAssertEqual(empty.l2EstimatedTokens, 0)
-        let locked = try reconciler.inspectIndex(for: .antigravity, requested: .cliTop5, homeDirectory: fixture.home)
+        let locked = try reconciler.inspectIndex(
+            for: .antigravity, requested: .cliTop5, expectsIndex: true, homeDirectory: fixture.home
+        )
         XCTAssertEqual(locked.state, .locked("运行时未证实 — 已锁定只读"))
         _ = try reconcile([desired], modes: cli, in: fixture)
         XCTAssertEqual(try search("检索指南", at: directory).stdout, fixture.target(.codex, "guide/SKILL.md").path + "\n")
@@ -320,8 +360,8 @@ final class SkillIndexProjectionTests: XCTestCase {
         try reconciler.reconcile(desiredSkills: desired, indexModes: modes, homeDirectory: fixture.home)
     }
 
-    private func inspect(_ mode: SkillIndexMode, in fixture: Fixture) throws -> SkillIndexHealth {
-        try reconciler.inspectIndex(for: .codex, requested: mode, homeDirectory: fixture.home)
+    private func inspect(_ mode: SkillIndexMode, expectsIndex: Bool = true, in fixture: Fixture) throws -> SkillIndexHealth {
+        try reconciler.inspectIndex(for: .codex, requested: mode, expectsIndex: expectsIndex, homeDirectory: fixture.home)
     }
 
     private func copyApp(in fixture: Fixture) throws -> (bundle: Bundle, helper: URL) {

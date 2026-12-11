@@ -72,6 +72,25 @@ final class SkillSearchE2ETests: XCTestCase {
         }
     }
 
+    func testPackagedSearchRejectsNonRegularIndexInCurrentDirectory() throws {
+        let fixture = try makeFixture()
+        let index = fixture.appendingPathComponent("index.json")
+        let localData = fixture.appendingPathComponent("example.json")
+        try Data("[]".utf8).write(to: localData)
+        try FileManager.default.createSymbolicLink(atPath: index.path, withDestinationPath: localData.lastPathComponent)
+        let linked = try run(["probe"], in: fixture)
+        XCTAssertEqual(linked.status, 1)
+        XCTAssertEqual(linked.stdout, "")
+        XCTAssertTrue(linked.stderr.contains("index.json"))
+
+        try FileManager.default.removeItem(at: index)
+        try FileManager.default.createDirectory(at: index, withIntermediateDirectories: false)
+        let directory = try run(["probe"], in: fixture)
+        XCTAssertEqual(directory.status, 1)
+        XCTAssertEqual(directory.stdout, "")
+        XCTAssertTrue(directory.stderr.contains("index.json"))
+    }
+
     private func makeFixture() throws -> URL {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

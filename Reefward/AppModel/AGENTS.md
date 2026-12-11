@@ -5,7 +5,7 @@
 ## `AppModel.swift` 文件合同（L3）
 
 - `start()` 和 `rescan()` 只读检查旧残留，并且只对 Registry 已接管的 Skill 调和同步。按目标路径报告逐宿主冲突，公开本次调和写操作数。Registry 受限时阻断业务。
-- `refreshIndexHealth()` 只读检查每个宿主。`setIndexMode(_:for:)` 先保存选择，`repairIndex(for:)` 沿用所选模式；两者经同一调和入口执行并读回。所有调和及接管传完整期望态与逐宿主偏好。
+- `refreshIndexHealth()` 只读检查每个宿主，从 Registry 的同一份接管期望态判断该宿主是否有按需主张。`setIndexMode(_:for:)` 先保存选择，`repairIndex(for:)` 沿用所选模式。两者经同一调和入口执行并读回。所有调和及接管传完整期望态与逐宿主偏好。
 - 调和前读取 Registry 锚定检出的实时 Git 事实，将规范化来源键交给 ManagedProjection。发布发现复用同一份本地 Git 事实。
 - `requestTakeover(for:initialLevel:)` 接收当前可接管的 Skill Identity。预览披露档位、专属目标和已归因个人软链接的影响。取消清空预览。确认消费当前预览，先保存 Registry v3 记录和档位，再执行接管并刷新发现。持久化失败通过 `projectionError` 呈现，逐宿主冲突通过 `projectionConflicts` 呈现。
 - 首次确认随接管记录保存预览中已核实的共享旧链接。重扫和重启复用这次确认，待冲突消除后完成替换。

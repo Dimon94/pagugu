@@ -44,7 +44,7 @@ Status: 四宿主发现、同名诊断、安全更新与来源映射可运行。
       -> 一次性事实不写 Observation、不跨刷新保留；刷新失败独立呈现且不回滚
       -> WindowGroup + MenuBarExtra
       -> ContentView 按来源聚合已接管技能，独立列出未接管技能
-      -> 技能索引 → 读取各宿主实际状态 → 显式选择先保存，修复沿用偏好 → 调和目标专属根并读回
+      -> 技能索引 → 读取各宿主磁盘状态和已接管的按需主张 → 显式选择先保存，修复沿用偏好 → 调和目标专属根并读回
       -> 行内接管预览 → 取消清空预览 / 确认后保存接管记录与共享旧链授权并调和 → 刷新可见状态
       -> 技能名称 → 居中只读文件阅读器；MenuBarView 打开主窗口
 
@@ -59,7 +59,7 @@ Status: 四宿主发现、同名诊断、安全更新与来源映射可运行。
 | AppIdentity | 产品展示名、Bundle ID、主窗口 ID | 用户配置 | 静态常量 | Swift 标准库 | `ReefwardTests.testProductIdentity` |
 | HostProfile | 四宿主标识、发现根、同名诊断、四档与受管写入资格 | 扫描、身份和 UI | `HostProfiles.personalSkillRoots()`、`hosts(for:scope:)`、`HostVerificationStatus`、`NameCollisionEngine.groups(from:)` | Foundation | `DiscoveryPiRootsTests.swift`、`NameCollisionTests.swift` |
 | ManagedProjection | 接管预览、受管投影与两种索引调和、磁盘健康检查及逐宿主冲突报告 | 上游写入、接管主张持久化 | `ProjectionReconciling`、`FileSystemProjectionReconciler` | HostProfile、Identity、Persistence 值类型 | `ManagedProjectionTests.swift`、`ControlPlaneE2ETests.swift` |
-| 技能索引 CLI | App 内置工具，读取当前目录的 `index.json`，按关键词返回最多五条技能路径 | 宿主筛选、索引调和 | `Contents/MacOS/reefward-skill-search` | Foundation、ManagedProjection 的 `SkillIndexRow` | `SkillSearchE2ETests.swift` |
+| 技能索引 CLI | App 内置工具，只读打开当前目录内的常规文件 `index.json`，按关键词返回最多五条技能路径 | 宿主筛选、索引调和 | `Contents/MacOS/reefward-skill-search` | Darwin、Foundation、ManagedProjection 的 `SkillIndexRow` | `SkillSearchE2ETests.swift` |
 | LegacyResidue | 旧残留报告、只读检查与 Pi 独占文件卸载 | 共享配置写入 | `LegacyResidueHandling`、`FileSystemLegacyResidueHandler` | HostProfile 值类型、Foundation | `LegacyResidueTests.swift` |
 | Discovery | Discovery Scan：遍历全部 Scan Root、发现入口标注；Project Scan Root 集中排除 `.git`、依赖与构建产物目录并设 10 层深度保险，denylist 命中记 Scan Issue 但仍为 complete，第 11 层截断记 Issue/partial；软链接解析、Canonical Path 去重防环、SKILL.md 解析校验（name 缺失/空白时回退安装目录名）与原文读取、Git 工作树根检测（`.git` 存在性）、复制投影内容指纹（SHA-256，fail closed）、受管标记与描述值类型 | 宿主规则与冲突诊断（归 HostProfile）、身份归因与指纹聚合（归 Identity）、Git 子进程 | `Discovery.personalSkillRoots`、`scanAll(personalRoots:projectRoots:)`、`scanPersonalRoots(_:)`、`scanProjectRoot(_:)`、`skillMarkdown(atCanonicalPath:)`、`contentFingerprint(ofSkillAtCanonicalPath:)` | Foundation、CryptoKit、HostProfile | `ReefwardTests/DiscoveryTests.swift`、`DiscoveryPiRootsTests.swift` |
 | Identity | Skill Source Key 规范化、人工映射重验证、消费 HostProfile 归因并保留逐 Installation scope、按身份聚合、Skill Source Checkout、同一 remote 多检出及逐检出 Skill 成员清单（全部纯函数） | 宿主规则与冲突诊断、文件系统遍历、Git 调用、状态裁决与主张写入 | `SkillSourceKey.normalize(remoteURL:)`、`SkillDirectory.contents(from:gitFactsByCheckoutPath:mappings:managedRecords:)` | Foundation、HostProfile/Discovery/Git/Persistence 值类型 | `ReefwardTests/IdentityTests.swift`、`AppModelTests.swift` |

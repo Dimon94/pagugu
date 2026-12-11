@@ -43,6 +43,7 @@ struct HostProjectionConflict: Equatable, Sendable {
         case upstreamMissing
         case upstreamSourceMismatch
         case invalidSlug
+        case invalidIndexPath
         case indexUnavailable(SkillIndexIssue)
         case ioFailure(String)
     }
@@ -64,6 +65,8 @@ struct HostProjectionConflict: Equatable, Sendable {
             return "上游来源与接管记录不一致或无法确认。请恢复原来源后重试同步。"
         case .invalidSlug:
             return "投影目录名无效。请使用有效目录名后重试同步。"
+        case .invalidIndexPath:
+            return "技能路径无法写入索引。请将此技能设为仅手动，或接管路径为单行且无制表符的技能。"
         case .indexUnavailable(let issue):
             return "\(issue.localizedDescription) \(issue.recoverySuggestion)"
         case .ioFailure(let detail):
@@ -98,7 +101,9 @@ protocol ProjectionReconciling: Sendable {
         homeDirectory: URL, limitingTo host: AgentHost?
     ) throws -> ReconciliationReport
 
-    func inspectIndex(for host: AgentHost, requested: SkillIndexMode, homeDirectory: URL) throws -> SkillIndexHealth
+    func inspectIndex(
+        for host: AgentHost, requested: SkillIndexMode, expectsIndex: Bool, homeDirectory: URL
+    ) throws -> SkillIndexHealth
 }
 
 extension ProjectionReconciling {
@@ -190,7 +195,11 @@ struct FileSystemProjectionReconciler: ProjectionReconciling {
         return try disk.reconcile(desiredSkills, indexModes: indexModes, bundle: bundle, limitingTo: host)
     }
 
-    func inspectIndex(for host: AgentHost, requested: SkillIndexMode, homeDirectory: URL) throws -> SkillIndexHealth {
-        try ProjectionDisk(home: homeDirectory).inspectIndex(for: host, requested: requested, bundle: bundle)
+    func inspectIndex(
+        for host: AgentHost, requested: SkillIndexMode, expectsIndex: Bool, homeDirectory: URL
+    ) throws -> SkillIndexHealth {
+        try ProjectionDisk(home: homeDirectory).inspectIndex(
+            for: host, requested: requested, expectsIndex: expectsIndex, bundle: bundle
+        )
     }
 }

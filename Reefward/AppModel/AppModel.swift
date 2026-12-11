@@ -299,7 +299,7 @@ final class AppModel: ObservableObject {
                 )
             },
             visibilityClaims: claims,
-            indexHealthByHost: inspectIndexes(modes),
+            indexHealthByHost: inspectIndexes(modes, desired: desired),
             descriptionsByPath: Dictionary(
                 scanResult.skills.map { ($0.canonicalPath, $0.description) },
                 uniquingKeysWith: { first, _ in first }
@@ -327,15 +327,23 @@ final class AppModel: ObservableObject {
 
     func refreshIndexHealth() async {
         let modes = await registry.indexModes()
-        readModel.indexHealthByHost = inspectIndexes(modes)
+        let desired = await DesiredManagedSkill.fromRegistry(
+            records: registry.managedSkills(), claims: registry.visibilityClaims(), gitFactsByCheckoutPath: [:]
+        )
+        readModel.indexHealthByHost = inspectIndexes(modes, desired: desired)
     }
 
-    private func inspectIndexes(_ modes: [AgentHost: SkillIndexMode]) -> [AgentHost: SkillIndexHealth] {
+    private func inspectIndexes(
+        _ modes: [AgentHost: SkillIndexMode], desired: [DesiredManagedSkill]
+    ) -> [AgentHost: SkillIndexHealth] {
         var health: [AgentHost: SkillIndexHealth] = [:]
         for host in AgentHost.allCases {
             let mode = modes[host, default: .catalog]
             do {
-                health[host] = try projectionReconciler.inspectIndex(for: host, requested: mode, homeDirectory: homeDirectory)
+                health[host] = try projectionReconciler.inspectIndex(
+                    for: host, requested: mode, expectsIndex: desired.contains { $0.levelsByHost[host] == .indexed },
+                    homeDirectory: homeDirectory
+                )
             } catch {
                 health[host] = SkillIndexHealth(requestedMode: mode, state: .unavailable(.inspectionFailed(error.localizedDescription)))
             }
@@ -371,7 +379,8 @@ final class AppModel: ObservableObject {
         if let projectionError {
             indexActionErrors[host] = projectionError
         } else if let health = readModel.indexHealthByHost[host],
-                  health.state == .notGenerated || health.state == .unavailable(.modeMismatch),
+                  health.state == .notGenerated || health.state == .unavailable(.modeMismatch) ||
+                      health.state == .unavailable(.missingDirectory),
                   let conflict = projectionConflicts.first(where: { $0.host == host }) {
             indexActionErrors[host] = conflict.recoverySuggestion
         }
